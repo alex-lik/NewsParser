@@ -11,9 +11,6 @@ icecream
 psycopg[binary]
 pgvector
 
-# ML / Embeddings
-sentence-transformers
-
 # LLM
 groq
 

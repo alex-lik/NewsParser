@@ -29,7 +29,7 @@ sys.modules["psycopg.sql"] = MagicMock(name="mock_psycopg.sql")
 sys.modules["psycopg.types"] = MagicMock(name="mock_psycopg.types")
 
 # Mock other external deps
-for mod_name in ["groq", "sentence_transformers", "streamlit", "feedparser",
+for mod_name in ["groq", "streamlit", "feedparser",
                   "trafilatura", "httpx"]:
     sys.modules[mod_name] = MagicMock()
 

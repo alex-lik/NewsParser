@@ -17,6 +17,40 @@ CREATE TABLE IF NOT EXISTS sources (
     created_at TIMESTAMP DEFAULT NOW()
 );
 
+-- Migration: ensure credibility_tier column exists (for existing databases)
+DO $$ BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'sources' AND column_name = 'credibility_tier'
+    ) THEN
+        ALTER TABLE sources ADD COLUMN credibility_tier INTEGER DEFAULT 3;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'sources' AND column_name = 'trust_score'
+    ) THEN
+        ALTER TABLE sources ADD COLUMN trust_score FLOAT DEFAULT 0.7;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'articles' AND column_name = 'source_tier'
+    ) THEN
+        ALTER TABLE articles ADD COLUMN source_tier INTEGER DEFAULT 3;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'articles' AND column_name = 'publish_priority'
+    ) THEN
+        ALTER TABLE articles ADD COLUMN publish_priority INTEGER DEFAULT 5;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'articles' AND column_name = 'scheduled_publish_at'
+    ) THEN
+        ALTER TABLE articles ADD COLUMN scheduled_publish_at TIMESTAMP;
+    END IF;
+END $$;
+
 -- Articles
 CREATE TABLE IF NOT EXISTS articles (
     id SERIAL PRIMARY KEY,

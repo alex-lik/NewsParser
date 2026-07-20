@@ -1,0 +1,59 @@
+"""APScheduler-based automatic news fetching and publishing scheduler."""
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from loguru import logger
+
+from src.deduper import mark_duplicates
+from src.fetcher import fetch_and_save
+from src.poster import publish_approved
+
+scheduler = BackgroundScheduler()
+
+
+def _fetch_job() -> None:
+    """Fetch new articles, then run deduplication."""
+    try:
+        logger.info("Scheduler: starting fetch job")
+        fetch_and_save()
+    except Exception as e:
+        logger.error("Scheduler: fetch_and_save failed: {e}", e=e)
+        return
+
+    try:
+        logger.info("Scheduler: starting dedup after fetch")
+        mark_duplicates()
+    except Exception as e:
+        logger.error("Scheduler: mark_duplicates failed: {e}", e=e)
+
+
+def _publish_job() -> None:
+    """Publish approved articles to Telegram."""
+    try:
+        logger.info("Scheduler: starting publish job")
+        publish_approved()
+    except Exception as e:
+        logger.error("Scheduler: publish_approved failed: {e}", e=e)
+
+
+def start() -> None:
+    """Add all scheduled jobs and start the background scheduler."""
+    scheduler.add_job(
+        _fetch_job,
+        "interval",
+        minutes=20,
+        id="fetch_and_dedup",
+    )
+    scheduler.add_job(
+        _publish_job,
+        "interval",
+        minutes=5,
+        id="publish_approved",
+    )
+    scheduler.start()
+    logger.info("Scheduler started")
+
+
+def shutdown() -> None:
+    """Gracefully shut down the scheduler."""
+    scheduler.shutdown(wait=False)
+    logger.info("Scheduler shut down")

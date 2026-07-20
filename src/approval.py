@@ -13,6 +13,38 @@ from datetime import datetime, timedelta, timezone
 from loguru import logger
 
 from src import db
+from src.publisher_queue import calculate_priority, schedule_article
+
+
+def approve_and_schedule(article_id: int, priority: int | None = None) -> bool:
+    """Approve an article and schedule it in the publisher queue.
+
+    Calculates priority if not provided, then sets scheduled_publish_at
+    and approval_status to 'scheduled'.
+
+    Returns True on success, False on failure.
+    """
+    try:
+        if priority is None:
+            with db.get_conn() as conn:
+                row = conn.execute(
+                    "SELECT * FROM articles WHERE id = %s", (article_id,)
+                ).fetchone()
+            if not row:
+                logger.error("Article {} not found for schedule", article_id)
+                return False
+            priority = calculate_priority(row)
+        ok = schedule_article(article_id, priority)
+        if ok:
+            db.set_approval_status(article_id, "scheduled")
+            logger.info(
+                "Article {} approved and scheduled with priority {}",
+                article_id, priority,
+            )
+        return ok
+    except Exception as exc:
+        logger.error("Failed to approve_and_schedule article {}: {}", article_id, exc)
+        return False
 
 
 def queue_for_approval(article_id: int) -> bool:

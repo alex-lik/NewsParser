@@ -4,14 +4,19 @@ import os
 import sys
 
 from loguru import logger
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
+    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
+    MessageHandler,
+    ConversationHandler,
+    filters,
 )
 
-from src.db import get_conn
+from src.db import get_conn, set_approval_status, save_generated_post
+from src.approval import get_pending_approval
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 
@@ -21,8 +26,11 @@ _current_mode: str = "semi"  # "semi" | "auto"
 COMMANDS_HELP = (
     "/start  — this help message\n"
     "/mode   — show / toggle approval mode\n"
-    "/stats  — system statistics"
+    "/stats  — system statistics\n"
+    "/review — review pending articles"
 )
+
+WAITING_EDIT_TEXT = 1
 
 
 # ---------------------------------------------------------------------------
@@ -89,6 +97,121 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(text)
 
 
+async def cmd_review(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show pending approval articles with inline action buttons."""
+    try:
+        pending = get_pending_approval(limit=5)
+    except Exception as exc:
+        logger.error("Failed to fetch pending articles: {}", exc)
+        await update.message.reply_text("Error fetching pending articles. Check logs.")
+        return
+
+    if not pending:
+        await update.message.reply_text("No articles pending approval.")
+        return
+
+    for article in pending:
+        article_id = article["id"]
+        title = article.get("title") or "Без заголовка"
+        source = article.get("source_name") or "Неизвестный источник"
+        deadline = article.get("approval_deadline")
+        deadline_str = deadline.strftime("%Y-%m-%d %H:%M UTC") if deadline else "нет"
+
+        post_text = article.get("generated_post_text") or ""
+        preview = post_text[:200] + ("..." if len(post_text) > 200 else "")
+        if not preview:
+            preview = "(текст не сгенерирован)"
+
+        card = (
+            f"📰 {title}\n"
+            f"Источник: {source}\n"
+            f"Дедлайн: {deadline_str}\n\n"
+            f"{preview}"
+        )
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("✅ Одобрить", callback_data=f"approve_{article_id}"),
+                InlineKeyboardButton("❌ Отклонить", callback_data=f"reject_{article_id}"),
+            ],
+            [
+                InlineKeyboardButton("✏️ Редактировать", callback_data=f"edit_{article_id}"),
+            ],
+        ])
+
+        await update.message.reply_text(card, reply_markup=keyboard)
+
+
+async def cb_approve(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle approve button callback."""
+    query = update.callback_query
+    article_id = int(query.data.split("_")[1])
+    try:
+        set_approval_status(article_id, "approved")
+        logger.info("Article {} approved via bot", article_id)
+        await query.answer("Статья одобрена ✅")
+        await query.edit_message_text(
+            query.message.text + "\n\n✅ Одобрено"
+        )
+    except Exception as exc:
+        logger.error("Failed to approve article {}: {}", article_id, exc)
+        await query.answer("Ошибка при одобрении")
+
+
+async def cb_reject(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle reject button callback."""
+    query = update.callback_query
+    article_id = int(query.data.split("_")[1])
+    try:
+        set_approval_status(article_id, "rejected")
+        logger.info("Article {} rejected via bot", article_id)
+        await query.answer("Статья отклонена ❌")
+        await query.edit_message_text(
+            query.message.text + "\n\n❌ Отклонено"
+        )
+    except Exception as exc:
+        logger.error("Failed to reject article {}: {}", article_id, exc)
+        await query.answer("Ошибка при отклонении")
+
+
+async def cb_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle edit button callback — prompt for new text."""
+    query = update.callback_query
+    article_id = int(query.data.split("_")[1])
+    context.user_data["editing_article_id"] = article_id
+    await query.answer()
+    await query.edit_message_text(
+        query.message.text + "\n\n✏️ Отправьте новый текст статьи:"
+    )
+
+
+async def receive_edit_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Receive edited text and save it."""
+    article_id = context.user_data.get("editing_article_id")
+    if article_id is None:
+        await update.message.reply_text("Нет статьи для редактирования. Используйте /review")
+        return ConversationHandler.END
+
+    new_text = update.message.text
+    try:
+        save_generated_post(article_id, new_text)
+        logger.info("Article {} text updated via bot", article_id)
+        await update.message.reply_text(f"Статья #{article_id} обновлена ✅")
+    except Exception as exc:
+        logger.error("Failed to update article {}: {}", article_id, exc)
+        await update.message.reply_text("Ошибка при сохранении. Проверьте логи.")
+
+    context.user_data.pop("editing_article_id", None)
+    return ConversationHandler.END
+
+
+async def cancel_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Cancel editing."""
+    context.user_data.pop("editing_article_id", None)
+    await update.message.reply_text("Редактирование отменено.")
+    return ConversationHandler.END
+
+
 # ---------------------------------------------------------------------------
 # Public helpers
 # ---------------------------------------------------------------------------
@@ -96,9 +219,27 @@ async def cmd_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 def _build_app() -> Application:
     """Build and configure the Application instance."""
     app = Application.builder().token(BOT_TOKEN).build()
+
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("mode", cmd_mode))
     app.add_handler(CommandHandler("stats", cmd_stats))
+    app.add_handler(CommandHandler("review", cmd_review))
+
+    app.add_handler(CallbackQueryHandler(cb_approve, pattern=r"^approve_\d+$"))
+    app.add_handler(CallbackQueryHandler(cb_reject, pattern=r"^reject_\d+$"))
+    app.add_handler(CallbackQueryHandler(cb_edit, pattern=r"^edit_\d+$"))
+
+    edit_conv = ConversationHandler(
+        entry_points=[],
+        states={
+            WAITING_EDIT_TEXT: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, receive_edit_text),
+            ],
+        },
+        fallbacks=[CommandHandler("cancel", cancel_edit)],
+    )
+    app.add_handler(edit_conv)
+
     return app
 
 

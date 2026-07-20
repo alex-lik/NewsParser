@@ -75,10 +75,10 @@ _Источник: TelegramNewsChannel.md, раздел «Фаза 1: MVP» + г
   - Кнопка "Проверить дубликаты"
   - Список новых статей с превью
   - Кнопки "Одобрить" / "Отклонить" для каждой
-- [ ] **1.6** `src/poster.py` — отправка в Telegram:
+- [x] **1.6** `src/poster.py` — TG публикация (format_post, post_to_telegram, publish_approved)
   - `format_post(article)` — форматирование поста
   - `post_article(article)` — отправка через Bot API
-- [ ] **1.7** `src/main.py` / `run.py` — точка входа:
+- [x] **1.7** `src/main.py` — точка входа (fetch→dedup→publish):
   - `fetch_and_save()` + `mark_duplicates()` + `post_approved()`
 - [ ] **1.8** Запуск и тест:
   ```bash

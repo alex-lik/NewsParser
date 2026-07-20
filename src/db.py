@@ -45,11 +45,11 @@ def insert_article(
 ) -> int | None:
     with get_conn() as conn:
         cur = conn.execute(
-            """INSERT INTO articles (source_id, url, title, content_clean, published_at, language, image_url)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """INSERT INTO articles (source_id, url, title, content_clean, published_at, language, image_url, source_tier)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, (SELECT credibility_tier FROM sources WHERE id = %s))
                ON CONFLICT (url) DO NOTHING
                RETURNING id""",
-            (source_id, url, title, content_clean, published_at, language, image_url),
+            (source_id, url, title, content_clean, published_at, language, image_url, source_id),
         )
         row = cur.fetchone()
         return row["id"] if row else None

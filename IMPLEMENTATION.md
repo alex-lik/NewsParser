@@ -67,7 +67,7 @@ _Источник: TelegramNewsChannel.md, раздел «Фаза 1: MVP» + г
   - Проверка существования по URL (пропуск дублей)
   - Лимит 30 статей на источник за проход
   - Сохранение в articles: source_id, url, title, content_clean, published_at, language
-- [ ] **1.4** `src/deduper.py` — дедупликация (простая):
+- [x] **1.4** `src/deduper.py` — дедупликация title-based (rapidfuzz, проверено)
   - `mark_duplicates_simple()`: быстрая проверка по заголовку через rapidfuzz (порог 82%)
   - `mark_duplicates_advanced()` (заготовка под Фазу 2)
 - [ ] **1.5** `src/dashboard.py` — Streamlit-дашборд:

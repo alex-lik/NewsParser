@@ -70,8 +70,8 @@ def post_to_telegram(text: str) -> bool:
 
 
 def publish_article(article: dict) -> bool:
-    """Format, send to Telegram, and mark as posted. Returns success bool."""
-    post_text = format_post(article)
+    """Send article to Telegram and mark as posted. Returns success bool."""
+    post_text = article.get("generated_post_text") or format_post(article)
     ok = post_to_telegram(post_text)
     if ok:
         db.approve_article(article["id"])
@@ -82,12 +82,12 @@ def publish_article(article: dict) -> bool:
 
 
 def publish_approved(batch_size: int = 10) -> dict:
-    """Get unposted non-duplicate articles and publish each one.
+    """Get articles with generated posts and publish each one.
 
-    Returns stats dict with found/published/failed counts.
+    Returns stats dict with published/failed counts.
     """
-    articles = db.get_articles_for_review(limit=batch_size)
-    stats = {"found": len(articles), "published": 0, "failed": 0}
+    articles = db.get_articles_to_publish(limit=batch_size)
+    stats = {"published": 0, "failed": 0}
 
     for art in articles:
         ok = publish_article(art)
@@ -97,9 +97,8 @@ def publish_approved(batch_size: int = 10) -> dict:
             stats["failed"] += 1
 
     logger.info(
-        "Publish run done: {published}/{found} published, {failed} failed",
+        "Publish run done: {published} published, {failed} failed",
         published=stats["published"],
-        found=stats["found"],
         failed=stats["failed"],
     )
     return stats

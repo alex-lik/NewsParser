@@ -122,6 +122,23 @@ def save_generated_post(article_id: int, post_text: str) -> None:
         )
 
 
+def get_articles_to_publish(limit: int = 50) -> list[dict]:
+    """Return articles with generated posts ready to be published."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT a.*, s.name AS source_name
+               FROM articles a
+               JOIN sources s ON a.source_id = s.id
+               WHERE a.is_duplicate = FALSE
+                 AND a.posted = FALSE
+                 AND a.generated_post_text IS NOT NULL
+               ORDER BY a.published_at DESC
+               LIMIT %s""",
+            (limit,),
+        ).fetchall()
+        return list(rows)
+
+
 def get_unprocessed_with_embedding() -> list[dict]:
     """Return articles that have embeddings but haven't been dedup-checked yet."""
     with get_conn() as conn:

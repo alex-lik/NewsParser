@@ -31,7 +31,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    command: tail -f /dev/null
+    command: python src/main.py
 
 volumes:
   postgres_data:

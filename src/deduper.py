@@ -6,6 +6,7 @@ from loguru import logger
 from rapidfuzz import fuzz
 
 from src.db import get_articles_for_review, get_unprocessed_with_embedding, mark_as_duplicate
+from src.llm_judge import judge_candidates
 
 
 def _normalize_title(title: str) -> str:
@@ -118,7 +119,106 @@ def dedup_embedding(threshold: float = 0.18) -> int:
     return marked
 
 
+def dedup_llm(threshold_confidence: float = 0.7) -> int:
+    """Second-pass dedup using LLM judge on embedding-proximate pairs.
+
+    Collects candidate pairs from dedup_embedding's neighbourhood scan,
+    sends them to the Groq LLM judge, and marks duplicates where
+    same_event=True AND confidence >= threshold_confidence.
+
+    Returns the number of articles marked.
+    """
+    articles = get_unprocessed_with_embedding()
+    if len(articles) < 2:
+        logger.info("No embedded articles for LLM dedup.")
+        return 0
+
+    candidate_pairs: list[tuple[dict, dict]] = []
+    seen_pairs: set[tuple[int, int]] = set()
+
+    from src.db import get_conn
+    with get_conn() as conn:
+        for art_a in articles:
+            if art_a.get("embedding") is None:
+                continue
+            neighbors = conn.execute(
+                """SELECT id, title, content_clean, published_at,
+                          embedding <=> %s::vector AS distance
+                   FROM articles
+                   WHERE id != %s
+                     AND embedding IS NOT NULL
+                     AND is_duplicate = FALSE
+                     AND embedding <=> %s::vector <= 0.18
+                   ORDER BY distance
+                   LIMIT 20""",
+                (art_a["embedding"], art_a["id"], art_a["embedding"]),
+            ).fetchall()
+            for nb in neighbors:
+                pair_key = (min(art_a["id"], nb["id"]), max(art_a["id"], nb["id"]))
+                if pair_key in seen_pairs:
+                    continue
+                seen_pairs.add(pair_key)
+                a_full = dict(art_a)
+                b_full = dict(nb)
+                a_full["source_name"] = _resolve_source_name(conn, art_a["id"])
+                b_full["source_name"] = _resolve_source_name(conn, nb["id"])
+                candidate_pairs.append((a_full, b_full))
+
+    if not candidate_pairs:
+        logger.info("LLM dedup: no candidate pairs found.")
+        return 0
+
+    logger.info("LLM dedup: evaluating {} candidate pairs", len(candidate_pairs))
+    results = judge_candidates(candidate_pairs)
+
+    marked = 0
+    for verdict in results:
+        if verdict.get("same_event") and verdict.get("confidence", 0) >= threshold_confidence:
+            a_id = verdict.get("article_a_id")
+            b_id = verdict.get("article_b_id")
+            if a_id is None or b_id is None:
+                continue
+            # Mark the newer article as duplicate
+            from src.db import get_conn as _gc
+            with _gc() as conn:
+                row = conn.execute(
+                    "SELECT published_at FROM articles WHERE id = %s", (a_id,)
+                ).fetchone()
+                row_b = conn.execute(
+                    "SELECT published_at FROM articles WHERE id = %s", (b_id,)
+                ).fetchone()
+            ts_a = (row or {}).get("published_at") or ""
+            ts_b = (row_b or {}).get("published_at") or ""
+            dup_id = b_id if ts_b >= ts_a else a_id
+            mark_as_duplicate(dup_id)
+            marked += 1
+            logger.info(
+                "LLM dedup: marked article {} as duplicate of {} (confidence {:.2f})",
+                dup_id,
+                a_id if dup_id != a_id else b_id,
+                verdict["confidence"],
+            )
+
+    logger.info("LLM dedup: marked {} duplicates from {} pairs", marked, len(candidate_pairs))
+    return marked
+
+
+def _resolve_source_name(conn, article_id) -> str:
+    """Helper to fetch source_name for an article inside dedup_llm."""
+    try:
+        row = conn.execute(
+            """SELECT s.name FROM articles a
+               JOIN sources s ON a.source_id = s.id
+               WHERE a.id = %s""",
+            (article_id,),
+        ).fetchone()
+        return (row or {}).get("name", "")
+    except Exception:
+        return ""
+
+
 def mark_duplicates() -> None:
     """Run all deduplication passes."""
     mark_duplicates_simple()
     dedup_embedding()
+    dedup_llm()

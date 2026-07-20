@@ -68,7 +68,7 @@ def mark_duplicates_simple(threshold: float = 0.82) -> int:
     return marked
 
 
-def dedup_embedding(threshold: float = 0.18) -> int:
+def dedup_embedding(threshold: float = 0.12) -> int:
     """Mark duplicates using pgvector cosine distance.
 
     Articles with cosine distance <= threshold are considered duplicates.
@@ -97,12 +97,12 @@ def dedup_embedding(threshold: float = 0.18) -> int:
                      AND is_duplicate = FALSE
                      AND embedding <=> %s::vector <= %s
                    ORDER BY distance
-                   LIMIT 20""",
+                   LIMIT 5""",
                 (art_a["embedding"], art_a["id"], art_a["embedding"], threshold),
             ).fetchall()
 
         for nb in neighbors:
-            if nb["id"] in seen or nb["id"] in art_a["id"]:
+            if nb["id"] in seen or nb["id"] == art_a["id"]:
                 continue
             dup_id = nb["id"] if (nb["published_at"] or "") >= (art_a["published_at"] or "") else art_a["id"]
             mark_as_duplicate(dup_id)

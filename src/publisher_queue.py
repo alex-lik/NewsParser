@@ -10,6 +10,13 @@ from src.db import get_conn
 from src import poster
 
 
+def _ensure_aware(dt):
+    """Convert a naive datetime to aware (assume UTC) if needed."""
+    if isinstance(dt, datetime) and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def calculate_priority(article: dict) -> int:
     """Calculate publish_priority (1-5, 1=highest) from topic, source, and recency.
 
@@ -32,7 +39,7 @@ def calculate_priority(article: dict) -> int:
     published = article.get("published_at")
     if published:
         if isinstance(published, datetime):
-            hours_ago = (datetime.now(timezone.utc) - published).total_seconds() / 3600
+            hours_ago = (datetime.now(timezone.utc) - _ensure_aware(published)).total_seconds() / 3600
         else:
             hours_ago = 0
     else:
@@ -61,7 +68,8 @@ def get_next_publish_time(priority: int = 5) -> datetime:
     interval_minutes = 180 / priority
     jitter = random.uniform(0.8, 1.2)
     effective_minutes = interval_minutes * jitter
-    return datetime.utcnow() + timedelta(minutes=effective_minutes)
+    now = datetime.now(timezone.utc)
+    return now + timedelta(minutes=effective_minutes)
 
 
 def process_queue(batch_size: int = 5, min_interval_minutes: int = 15) -> dict:
@@ -106,7 +114,7 @@ def process_queue(batch_size: int = 5, min_interval_minutes: int = 15) -> dict:
         logger.info("Publisher queue: no articles ready to publish")
         return stats
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     min_interval_seconds = min_interval_minutes * 60
     rate_limit_delay = min_interval_seconds / batch_size
 
@@ -114,7 +122,7 @@ def process_queue(batch_size: int = 5, min_interval_minutes: int = 15) -> dict:
         scheduled = article.get("scheduled_publish_at")
 
         # Skip articles whose scheduled time hasn't arrived yet
-        if scheduled is not None and scheduled > now:
+        if scheduled is not None and _ensure_aware(scheduled) > now:
             stats["skipped"] += 1
             logger.info(
                 "Skipping article {id} — scheduled at {sched} (future)",

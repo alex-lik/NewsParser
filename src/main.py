@@ -29,9 +29,17 @@ def main() -> int:
         "--publish", action="store_true", help="Also publish approved articles to Telegram"
     )
     parser.add_argument(
+        "--pipeline", action="store_true", help="Run fetch → dedup → publish in sequence (no scheduler)"
+    )
+    parser.add_argument(
         "--oneshot", action="store_true", help="Run pipeline once and exit (no scheduler)"
     )
     args = parser.parse_args()
+
+    # --pipeline is an alias for --oneshot --publish
+    if args.pipeline:
+        args.oneshot = True
+        args.publish = True
 
     def _shutdown(signum, frame):
         logger.info("Received signal {signum}, shutting down...", signum=signum)

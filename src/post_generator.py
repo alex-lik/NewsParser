@@ -94,9 +94,9 @@ def generate_post(article: dict) -> str | None:
     )
 
     style = _get_style_for_article(article)
-    system_prompt = style["prompt_template"] if style else SYSTEM_PROMPT
-    temperature = style["temperature"] if style else 0.4
-    max_tokens = style["max_tokens"] if style else 1024
+    system_prompt = style.get("prompt_template", SYSTEM_PROMPT) if style else SYSTEM_PROMPT
+    temperature = style.get("temperature", 0.4) if style else 0.4
+    max_tokens = style.get("max_tokens", 1024) if style else 1024
 
     # Add tier-specific grounding instructions
     source_tier = article.get("source_tier", 3)
@@ -125,9 +125,15 @@ def generate_post(article: dict) -> str | None:
         raw = resp.choices[0].message.content.strip()
         result = json.loads(raw)
         return result.get("post_text")
-    except json.JSONDecodeError:
-        logger.warning("LLM returned non-JSON for article {}, using raw text", article.get("id"))
-        return raw
+    except json.JSONDecodeError as jde:
+        logger.warning(
+            "LLM returned non-JSON for article {}: {}",
+            article.get("id"), jde,
+        )
+        try:
+            return raw  # type: ignore[possibly-undefined]
+        except NameError:
+            return None
     except Exception as exc:
         logger.error("Post generation error for article {}: {}", article.get("id"), exc)
         send_alert(f"Post generation error for article {article.get('id')}: {exc}", level="warning")

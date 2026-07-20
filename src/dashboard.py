@@ -50,31 +50,29 @@ def _source_badge_html(name: str) -> str:
 
 def _get_all_topics() -> list[dict]:
     """Fetch all topics from the database."""
-    conn = get_conn()
-    rows = conn.execute(
-        "SELECT id, name, display_name, channel_id, keywords, priority, active, style_id "
-        "FROM topics ORDER BY priority, name"
-    ).fetchall()
-    conn.close()
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, name, display_name, channel_id, keywords, priority, active, style_id "
+            "FROM topics ORDER BY priority, name"
+        ).fetchall()
     return list(rows)
 
 
 def _get_articles_for_review_filtered(topic_ids: list[int]) -> list[dict]:
     """Fetch articles for review filtered by topic IDs via article_topics."""
-    conn = get_conn()
-    rows = conn.execute(
-        """SELECT DISTINCT a.*, s.name AS source_name
-           FROM articles a
-           JOIN sources s ON a.source_id = s.id
-           JOIN article_topics at ON a.id = at.article_id
-           WHERE a.is_duplicate = FALSE
-             AND a.posted = FALSE
-             AND at.topic_id = ANY(%s)
-           ORDER BY a.published_at DESC
-           LIMIT 50""",
-        (topic_ids,),
-    ).fetchall()
-    conn.close()
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT DISTINCT a.*, s.name AS source_name
+               FROM articles a
+               JOIN sources s ON a.source_id = s.id
+               JOIN article_topics at ON a.id = at.article_id
+               WHERE a.is_duplicate = FALSE
+                 AND a.posted = FALSE
+                 AND at.topic_id = ANY(%s)
+               ORDER BY a.published_at DESC
+               LIMIT 50""",
+            (topic_ids,),
+        ).fetchall()
     return list(rows)
 
 
@@ -211,31 +209,28 @@ with tab_topics:
         if not name or not display_name:
             st.error("Название и отображаемое имя обязательны.")
         else:
-            conn = get_conn()
-            try:
-                if _edit_id is not None:
-                    conn.execute(
-                        """UPDATE topics
-                           SET name=%s, display_name=%s, channel_id=%s,
-                               priority=%s, keywords=%s, active=%s
-                           WHERE id=%s""",
-                        (name, display_name, channel_id or None, priority, keywords or None, active, _edit_id),
-                    )
-                    st.success(f"Тема «{display_name}» (ID {_edit_id}) обновлена.")
-                    st.session_state["edit_topic_id"] = None
+            with get_conn() as conn:
+                try:
+                    if _edit_id is not None:
+                        conn.execute(
+                            """UPDATE topics
+                               SET name=%s, display_name=%s, channel_id=%s,
+                                   priority=%s, keywords=%s, active=%s
+                               WHERE id=%s""",
+                            (name, display_name, channel_id or None, priority, keywords or None, active, _edit_id),
+                        )
+                        st.success(f"Тема «{display_name}» обновлена.")
+                    else:
+                        conn.execute(
+                            """INSERT INTO topics (name, display_name, channel_id, priority, keywords, active)
+                               VALUES (%s, %s, %s, %s, %s, %s)""",
+                            (name, display_name, channel_id or None, priority, keywords or None, active),
+                        )
+                        st.success(f"Тема «{display_name}» добавлена.")
                     st.session_state["edit_topic_data"] = {}
-                else:
-                    conn.execute(
-                        """INSERT INTO topics (name, display_name, channel_id, priority, keywords, active)
-                           VALUES (%s, %s, %s, %s, %s, %s)""",
-                        (name, display_name, channel_id or None, priority, keywords or None, active),
-                    )
-                    st.success(f"Тема «{display_name}» добавлена.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Ошибка БД: {exc}")
-            finally:
-                conn.close()
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Ошибка: {e}")
 
     st.divider()
     st.subheader("Все темы")
@@ -363,30 +358,28 @@ with tab_clusters:
     if "clusters_initialized" not in st.session_state:
         st.session_state["clusters_initialized"] = True
 
-    conn = get_conn()
-    clusters = list(
-        conn.execute("SELECT * FROM event_clusters ORDER BY created_at DESC").fetchall()
-    )
-    conn.close()
+    with get_conn() as conn:
+        clusters = list(
+            conn.execute("SELECT * FROM event_clusters ORDER BY created_at DESC").fetchall()
+        )
 
     if not clusters:
         st.info("Нет кластеров.")
     else:
         for cluster in clusters:
             with st.expander(f"{cluster['title']} ({cluster['cluster_size']} статей)"):
-                conn = get_conn()
-                articles = list(
-                    conn.execute(
-                        """SELECT a.id, a.title, a.is_canonical, a.published_at,
-                                  s.name AS source_name
-                           FROM articles a
-                           JOIN sources s ON a.source_id = s.id
-                           WHERE a.event_cluster_id = %s
-                           ORDER BY a.is_canonical DESC, a.published_at ASC""",
-                        (cluster["id"],),
-                    ).fetchall()
-                )
-                conn.close()
+                with get_conn() as conn:
+                    articles = list(
+                        conn.execute(
+                            """SELECT a.id, a.title, a.is_canonical, a.published_at,
+                                      s.name AS source_name
+                               FROM articles a
+                               JOIN sources s ON a.source_id = s.id
+                               WHERE a.event_cluster_id = %s
+                               ORDER BY a.is_canonical DESC, a.published_at ASC""",
+                            (cluster["id"],),
+                        ).fetchall()
+                    )
 
                 if not articles:
                     st.caption("Нет статей в этом кластере.")
@@ -410,16 +403,15 @@ with tab_clusters:
                                     key=f"make_canonical_{art['id']}",
                                     use_container_width=True,
                                 ):
-                                    conn = get_conn()
-                                    conn.execute(
-                                        "UPDATE articles SET is_canonical = FALSE WHERE event_cluster_id = %s",
-                                        (cluster["id"],),
-                                    )
-                                    conn.execute(
-                                        "UPDATE articles SET is_canonical = TRUE WHERE id = %s",
-                                        (art["id"],),
-                                    )
-                                    conn.close()
+                                    with get_conn() as conn:
+                                        conn.execute(
+                                            "UPDATE articles SET is_canonical = FALSE WHERE event_cluster_id = %s",
+                                            (cluster["id"],),
+                                        )
+                                        conn.execute(
+                                            "UPDATE articles SET is_canonical = TRUE WHERE id = %s",
+                                            (art["id"],),
+                                        )
                                     st.rerun()
                         st.divider()
 
@@ -427,10 +419,12 @@ with tab_clusters:
 with tab_sources:
     st.subheader("Управление источниками")
 
-    conn = get_conn()
-    sources = list(conn.execute("SELECT * FROM sources ORDER BY name").fetchall())
-    conn.close()
+    if "sources_editor_data" not in st.session_state:
+        with get_conn() as conn:
+            rows = list(conn.execute("SELECT * FROM sources ORDER BY name").fetchall())
+            st.session_state.sources_editor_data = rows
 
+    sources = st.session_state.sources_editor_data
     if not sources:
         st.info("Нет источников.")
     else:
@@ -466,30 +460,29 @@ with tab_sources:
         )
 
         if st.button("Сохранить изменения", type="primary", use_container_width=True):
-            conn = get_conn()
-            errors = 0
-            for row in edited_df:
-                try:
-                    conn.execute(
-                        """UPDATE sources
-                           SET name = %s, rss_url = %s, credibility_tier = %s,
-                               trust_score = %s, category = %s, notes = %s, active = %s
-                           WHERE id = %s""",
-                        (
-                            row["name"],
-                            row["rss_url"],
-                            row["credibility_tier"],
-                            row["trust_score"],
-                            row["category"],
-                            row["notes"],
-                            row["active"],
-                            row["id"],
-                        ),
-                    )
-                except Exception as e:
-                    errors += 1
-                    st.error(f"Ошибка обновления источника #{row.get('id', '?')}: {e}")
-            conn.close()
+            with get_conn() as conn:
+                errors = 0
+                for row in edited_df:
+                    try:
+                        conn.execute(
+                            """UPDATE sources
+                               SET name = %s, rss_url = %s, credibility_tier = %s,
+                                   trust_score = %s, category = %s, notes = %s, active = %s
+                               WHERE id = %s""",
+                            (
+                                row["name"],
+                                row["rss_url"],
+                                row["credibility_tier"],
+                                row["trust_score"],
+                                row["category"],
+                                row["notes"],
+                                row["active"],
+                                row["id"],
+                            ),
+                        )
+                    except Exception as e:
+                        errors += 1
+                        st.error(f"Ошибка обновления источника #{row.get('id', '?')}: {e}")
             if errors == 0:
                 st.success(f"✅ Все {len(edited_df)} источников сохранены.")
                 st.rerun()
@@ -580,18 +573,17 @@ with tab_modstats:
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:
     st.subheader("Статистика")
-    conn = get_conn()
-    row = conn.execute(
-        """
-        SELECT
-            COUNT(*) AS total,
-            COUNT(*) FILTER (WHERE is_duplicate = FALSE AND posted = FALSE) AS pending,
-            COUNT(*) FILTER (WHERE posted = TRUE) AS approved,
-            COUNT(*) FILTER (WHERE posted = TRUE AND is_duplicate = FALSE) AS published
-        FROM articles
-        """
-    ).fetchone()
-    conn.close()
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE is_duplicate = FALSE AND posted = FALSE) AS pending,
+                COUNT(*) FILTER (WHERE posted = TRUE) AS approved,
+                COUNT(*) FILTER (WHERE posted = TRUE AND is_duplicate = FALSE) AS published
+            FROM articles
+            """
+        ).fetchone()
 
     st.metric("Всего статей", row["total"])
     st.metric("Ожидают модерации", row["pending"])
@@ -603,22 +595,23 @@ with st.sidebar:
     try:
         # Check DB
         db_ok = True
-        c2 = get_conn()
-        c2.execute("SELECT 1")
-        c2.close()
+        with get_conn() as c2:
+            c2.execute("SELECT 1")
         st.success("✅ БД: подключена")
     except Exception as e:
         db_ok = False
         st.error(f"❌ БД: {e}")
 
     try:
-        c3 = get_conn()
-        last = c3.execute(
-            "SELECT published_at, source_id FROM articles ORDER BY published_at DESC LIMIT 1"
-        ).fetchone()
-        c3.close()
+        with get_conn() as c3:
+            last = c3.execute(
+                "SELECT published_at, source_id FROM articles ORDER BY published_at DESC LIMIT 1"
+            ).fetchone()
         if last and last["published_at"]:
-            hours_ago = (datetime.now(timezone.utc) - last["published_at"]).total_seconds() / 3600
+            hours_ago = (datetime.now(timezone.utc) - 
+                         (last["published_at"].replace(tzinfo=timezone.utc) 
+                          if hasattr(last["published_at"], "tzinfo") and last["published_at"].tzinfo is None 
+                          else last["published_at"])).total_seconds() / 3600
             st.metric("Последняя статья", f"{hours_ago:.1f} ч назад")
         else:
             st.info("Нет статей")

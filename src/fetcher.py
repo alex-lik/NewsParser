@@ -45,6 +45,17 @@ def fetch_and_save() -> None:
             )
             continue
 
+        # Check for feedparser-level errors (bozo bit)
+        if feed.bozo and feed.bozo_exception:
+            logger.warning(
+                "Feed {name} has errors: {e}",
+                name=source_name, e=feed.bozo_exception,
+            )
+            send_alert(
+                f"RSS feed error for {source_name}: {feed.bozo_exception}",
+                level="warning",
+            )
+
         entries = feed.get("entries", [])[:30]
         new_count = 0
         total = len(entries)

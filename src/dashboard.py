@@ -85,7 +85,7 @@ st.set_page_config(page_title="News Aggregator — Модерация", layout="
 
 st.title("📰 News Aggregator — Модерация")
 
-tab_moderation, tab_topics, tab_styles = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов"])
+tab_moderation, tab_topics, tab_styles, tab_clusters = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры"])
 
 # ── Модерация tab ──────────────────────────────────────────────────────────────
 with tab_moderation:
@@ -355,6 +355,71 @@ with tab_styles:
                     )
                     st.success(f"Стиль «{s_display_name}» обновлён.")
                     st.rerun()
+
+# ── Кластеры tab ──────────────────────────────────────────────────────────────
+with tab_clusters:
+    if "clusters_initialized" not in st.session_state:
+        st.session_state["clusters_initialized"] = True
+
+    conn = get_conn()
+    clusters = list(
+        conn.execute("SELECT * FROM event_clusters ORDER BY created_at DESC").fetchall()
+    )
+    conn.close()
+
+    if not clusters:
+        st.info("Нет кластеров.")
+    else:
+        for cluster in clusters:
+            with st.expander(f"{cluster['title']} ({cluster['cluster_size']} статей)"):
+                conn = get_conn()
+                articles = list(
+                    conn.execute(
+                        """SELECT a.id, a.title, a.is_canonical, a.published_at,
+                                  s.name AS source_name
+                           FROM articles a
+                           JOIN sources s ON a.source_id = s.id
+                           WHERE a.event_cluster_id = %s
+                           ORDER BY a.is_canonical DESC, a.published_at ASC""",
+                        (cluster["id"],),
+                    ).fetchall()
+                )
+                conn.close()
+
+                if not articles:
+                    st.caption("Нет статей в этом кластере.")
+                else:
+                    for art in articles:
+                        canonical_mark = "✅" if art["is_canonical"] else ""
+                        cols = st.columns([4, 2, 2, 1, 2])
+                        with cols[0]:
+                            st.markdown(f"**{art['title']}**")
+                        with cols[1]:
+                            st.markdown(art["source_name"] or "—")
+                        with cols[2]:
+                            st.markdown(str(art["published_at"]) if art["published_at"] else "—")
+                        with cols[3]:
+                            if canonical_mark:
+                                st.markdown(canonical_mark)
+                        with cols[4]:
+                            if not art["is_canonical"]:
+                                if st.button(
+                                    "Сделать канонической",
+                                    key=f"make_canonical_{art['id']}",
+                                    use_container_width=True,
+                                ):
+                                    conn = get_conn()
+                                    conn.execute(
+                                        "UPDATE articles SET is_canonical = FALSE WHERE event_cluster_id = %s",
+                                        (cluster["id"],),
+                                    )
+                                    conn.execute(
+                                        "UPDATE articles SET is_canonical = TRUE WHERE id = %s",
+                                        (art["id"],),
+                                    )
+                                    conn.close()
+                                    st.rerun()
+                        st.divider()
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:

@@ -1,0 +1,102 @@
+"""PostgreSQL + pgvector database module for NewsParser."""
+
+import os
+from pathlib import Path
+
+import psycopg
+import psycopg.rows
+import yaml
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DB_URL = (
+    f"postgresql://{os.environ['POSTGRES_USER']}:{os.environ['POSTGRES_PASSWORD']}"
+    f"@postgres:5432/{os.environ['POSTGRES_DB']}"
+    f"?sslmode=disable"
+)
+
+
+def get_conn() -> psycopg.Connection:
+    return psycopg.connect(DB_URL, row_factory=psycopg.rows.dict_row)
+
+
+def init_sources(path: str = "config/sources.yaml") -> None:
+    data = yaml.safe_load(Path(path).read_text())
+    with get_conn() as conn:
+        for src in data.get("sources", []):
+            conn.execute(
+                """INSERT INTO sources (name, rss_url, topic, active, credibility_tier)
+                   VALUES (%s, %s, %s, TRUE, %s)
+                   ON CONFLICT (rss_url) DO NOTHING""",
+                (src["name"], src["rss_url"], src.get("topic", "general"), src.get("tier", 3)),
+            )
+
+
+def insert_article(
+    source_id: int,
+    url: str,
+    title: str | None,
+    content_clean: str | None,
+    published_at: str | None,
+    language: str = "ru",
+) -> int | None:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """INSERT INTO articles (source_id, url, title, content_clean, published_at, language)
+               VALUES (%s, %s, %s, %s, %s, %s)
+               ON CONFLICT (url) DO NOTHING
+               RETURNING id""",
+            (source_id, url, title, content_clean, published_at, language),
+        )
+        row = cur.fetchone()
+        return row["id"] if row else None
+
+
+def get_articles_for_review(limit: int = 50) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT a.*, s.name AS source_name
+               FROM articles a
+               JOIN sources s ON a.source_id = s.id
+               WHERE a.is_duplicate = FALSE AND a.posted = FALSE
+               ORDER BY a.published_at DESC
+               LIMIT %s""",
+            (limit,),
+        ).fetchall()
+        return list(rows)
+
+
+def mark_as_duplicate(article_id: int) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE articles SET is_duplicate = TRUE WHERE id = %s",
+            (article_id,),
+        )
+
+
+def approve_article(article_id: int) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE articles SET posted = TRUE WHERE id = %s",
+            (article_id,),
+        )
+
+
+def get_sources(active_only: bool = True) -> list[dict]:
+    with get_conn() as conn:
+        if active_only:
+            rows = conn.execute(
+                "SELECT * FROM sources WHERE active = TRUE ORDER BY name"
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM sources ORDER BY name").fetchall()
+        return list(rows)
+
+
+def update_last_fetched(source_id: int) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE sources SET last_fetched = NOW() WHERE id = %s",
+            (source_id,),
+        )

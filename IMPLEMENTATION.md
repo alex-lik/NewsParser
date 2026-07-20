@@ -43,8 +43,9 @@ _Полный стек: Docker Compose, pgvector/postgres, .env, requirements.tx
   CREATE INDEX idx_articles_embedding ON articles USING ivfflat (embedding vector_cosine_ops);
   ```
 - [ ] **0.5** Создать `config/sources.yaml` (11 источников, формат имя/url/топик)
-- [~] **0.4** `requirements-docker.txt` создан, Dockerfile + docker compose build в работе (opencode)
-- [ ] **0.5** Собрать compose: `docker compose build && docker compose up -d`
+- [x] **0.4** `requirements-docker.txt` + Dockerfile fix + `docker compose build` успешно
+- [x] **0.5** `docker compose up -d postgres` — БД работает, pgvector 0.8.5, 5 таблиц
+- [x] **0.6** `scripts/init_db.sql` — chmod 644 (было 600 — пофикшено)
 - [ ] **0.8** Проверить БД: `psql -U newsuser -d news_aggregator -c "\dt"`
 
 ---
@@ -53,8 +54,8 @@ _Полный стек: Docker Compose, pgvector/postgres, .env, requirements.tx
 
 _Источник: TelegramNewsChannel.md, раздел «Фаза 1: MVP» + готовый код файлов_
 
-- [ ] **1.1** `src/__init__.py` — пакет-инициализатор
-- [ ] **1.2** `src/db.py` — модуль работы с PostgreSQL:
+- [x] **1.1** `src/__init__.py` — пакет-инициализатор (создан)
+- [x] **1.2** `src/db.py` — PostgreSQL+pgvector (8 функций, протестировано)
   - `get_conn()` — подключение через psycopg
   - `init_sources()` — загрузка sources.yaml в БД
   - `insert_article()` — INSERT OR IGNORE

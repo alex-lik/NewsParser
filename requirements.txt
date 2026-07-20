@@ -1,7 +1,9 @@
 httpx
 feedparser
+trafilatura
 loguru
 icecream
 python-dotenv
 pyyaml
 telethon
+streamlit

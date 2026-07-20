@@ -1,13 +1,60 @@
-# RSS-ленты
-rss:
-  # - https://www.rbc.ua/static/rss/newsline.img.rus.rss.xml
-  # - https://www.liga.net/rss-page
-  # - https://www.pravda.com.ua/rus/rss-info/
-  - https://rss.unian.net/site/news_rus.rss
-  # - https://bin.ua/news/rss.xml
-  # - https://www.eurointegration.com.ua/rus/rss-info/
+# Хранилище (SQLite — фаза 1, Postgres+pgvector — фаза 2)
+storage:
+  database: sqlite
+  path: news.db
 
-# Telegram-каналы (парсятся через Telethon; нужен telethon + валидный .session)
+# RSS-источники
+rss:
+  - name: "УНИАН"
+    url: "https://rss.unian.net/site/news_rus.rss"
+    topic: "ukraine_world"
+    lang: "ru"
+  - name: "Украинская правда"
+    url: "https://www.pravda.com.ua/rss/"
+    topic: "ukraine_world"
+    lang: "uk"
+  - name: "Украинская правда (RU)"
+    url: "https://www.pravda.com.ua/rus/rss-info/"
+    topic: "ukraine_world"
+    lang: "ru"
+  - name: "BBC Ukrainian"
+    url: "https://feeds.bbci.co.uk/ukrainian/rss.xml"
+    topic: "ukraine_world"
+    lang: "uk"
+  - name: "Reuters World"
+    url: "http://feeds.reuters.com/reuters/worldNews"
+    topic: "world"
+    lang: "en"
+  - name: "Deutsche Welle"
+    url: "https://rss.dw.com/ru/rss-news"
+    topic: "world"
+    lang: "ru"
+  - name: "Европейская правда"
+    url: "https://www.eurointegration.com.ua/rus/rss-info/"
+    topic: "ukraine_world"
+    lang: "ru"
+  - name: "Радио Свобода"
+    url: "https://www.radiosvoboda.org/api/zgyqyereov"
+    topic: "ukraine_world"
+    lang: "uk"
+  - name: "Интерфакс-Украина"
+    url: "https://ua.interfax.com.ua/general/rss.xml"
+    topic: "ukraine_world"
+    lang: "uk"
+  - name: "ЛIГАБiзнесIнформ"
+    url: "https://www.liga.net/rss-page"
+    topic: "ukraine_world"
+    lang: "ru"
+  - name: "Слово i Дiло"
+    url: "https://www.slovoidilo.ua/info/rss"
+    topic: "ukraine_world"
+    lang: "uk"
+
+# Telegram-каналы для парсинга (Telethon, фаза 3)
 tg_channels:
-  # username (без @) или ссылка t.me/...
   # - https://t.me/durov
+
+# Telegram-бот для публикации
+telegram:
+  bot_token: ""       # Установить в .env как TG_BOT_TOKEN
+  channel_id: ""      # Установить в .env как TG_CHANNEL_ID

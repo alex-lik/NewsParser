@@ -11,7 +11,7 @@ _model = None
 def _get_model() -> SentenceTransformer:
     global _model
     if _model is None:
-        _model = SentenceTransformer("intfloat/multilingual-e5-small", device="cpu")
+        _model = SentenceTransformer("Qwen/Qwen3-Embedding-4B", device="cpu")
     return _model
 
 
@@ -68,3 +68,8 @@ def embed_all_unprocessed(batch_size: int = 50) -> int:
             logger.info("Embedded article {} ({}/{})", article_id, count, len(rows))
     logger.info("Embedded {} articles", count)
     return count
+
+
+def embed_new_articles(batch_size: int = 50) -> int:
+    """Batch-update up to *batch_size* articles whose embedding is NULL."""
+    return embed_all_unprocessed(batch_size)

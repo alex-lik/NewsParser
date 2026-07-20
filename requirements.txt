@@ -10,3 +10,4 @@ rapidfuzz
 streamlit
 beautifulsoup4
 lxml
+sentence-transformers

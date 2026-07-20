@@ -26,10 +26,11 @@ def init_sources(path: str = "config/sources.yaml") -> None:
     with get_conn() as conn:
         for src in data.get("sources", []):
             conn.execute(
-                """INSERT INTO sources (name, rss_url, topic, active, credibility_tier)
-                   VALUES (%s, %s, %s, TRUE, %s)
+                """INSERT INTO sources (name, rss_url, topic, lang, active, credibility_tier)
+                   VALUES (%s, %s, %s, %s, TRUE, %s)
                    ON CONFLICT (rss_url) DO NOTHING""",
-                (src["name"], src["rss_url"], src.get("topic", "general"), src.get("tier", 3)),
+                (src["name"], src["rss_url"], src.get("topic", "general"),
+                 src.get("lang", "ru"), src.get("tier", 3)),
             )
 
 

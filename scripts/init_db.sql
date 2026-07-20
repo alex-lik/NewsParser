@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS sources (
     name TEXT NOT NULL,
     rss_url TEXT UNIQUE,
     topic TEXT DEFAULT 'general',
+    lang TEXT DEFAULT 'ru',
     active BOOLEAN DEFAULT TRUE,
     credibility_tier INTEGER DEFAULT 3,
     trust_score FLOAT DEFAULT 0.7,

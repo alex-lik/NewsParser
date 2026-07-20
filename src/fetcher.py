@@ -1,0 +1,88 @@
+"""RSS news fetcher with trafilatura full-text extraction."""
+
+import feedparser
+from loguru import logger
+from trafilatura import extract, fetch_url
+
+from src import db
+
+
+def _feed_summary(entry: dict) -> str | None:
+    """Get text content from feed entry as fallback."""
+    if entry.get("content"):
+        for c in entry["content"]:
+            if c.get("value"):
+                return c["value"]
+    if entry.get("summary_detail") and entry["summary_detail"].get("value"):
+        return entry["summary_detail"]["value"]
+    if entry.get("summary"):
+        return entry["summary"]
+    return None
+
+
+def fetch_and_save() -> None:
+    """Main fetcher: iterate active sources, fetch RSS, extract full text, save to DB."""
+    sources = db.get_sources(active_only=True)
+    logger.info("Starting fetch for {n} active sources", n=len(sources))
+
+    for source in sources:
+        source_id = source["id"]
+        source_name = source["name"]
+        rss_url = source["rss_url"]
+        lang = source.get("lang", "ru")
+
+        logger.info("Fetching {name} ({url})", name=source_name, url=rss_url)
+
+        try:
+            feed = feedparser.parse(rss_url)
+        except Exception as e:
+            logger.error("Failed to parse feed {name}: {e}", name=source_name, e=e)
+            continue
+
+        entries = feed.get("entries", [])[:30]
+        new_count = 0
+        total = len(entries)
+
+        for entry in entries:
+            url = entry.get("link")
+            if not url:
+                continue
+
+            title = entry.get("title")
+            published_at = entry.get("published") or entry.get("updated")
+
+            content_clean = None
+            try:
+                downloaded = fetch_url(url)
+                if downloaded:
+                    content_clean = extract(
+                        downloaded,
+                        include_comments=False,
+                        include_tables=False,
+                        output_format="txt",
+                    )
+            except Exception as e:
+                logger.warning("trafilatura failed for {url}: {e}", url=url, e=e)
+
+            if not content_clean:
+                content_clean = _feed_summary(entry)
+
+            article_id = db.insert_article(
+                source_id=source_id,
+                url=url,
+                title=title,
+                content_clean=content_clean,
+                published_at=published_at,
+                language=lang,
+            )
+
+            if article_id is not None:
+                new_count += 1
+
+        db.update_last_fetched(source_id)
+        logger.info(
+            "Source {name}: {new} new / {total} total entries",
+            name=source_name,
+            new=new_count,
+            total=total,
+        )

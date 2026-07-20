@@ -8,10 +8,9 @@ from loguru import logger
 
 from src import db
 from src import style_manager
-from src.approval import queue_for_approval
+from src.approval import queue_for_approval, should_force_moderation
 from src.post_validator import validate_generated_post
 from src.alerts import send_alert
-
 MODEL = "llama-3.3-70b-versatile"
 
 SYSTEM_PROMPT = (
@@ -99,6 +98,20 @@ def generate_post(article: dict) -> str | None:
     temperature = style["temperature"] if style else 0.4
     max_tokens = style["max_tokens"] if style else 1024
 
+    # Add tier-specific grounding instructions
+    source_tier = article.get("source_tier", 3)
+    if source_tier == 1:
+        system_prompt += "\n\nIMPORTANT: This source has LOW credibility. Be very cautious. Only use facts clearly stated in the article. Add a disclaimer that this information needs verification."
+    elif source_tier == 2:
+        system_prompt += "\n\nIMPORTANT: Rely strictly on facts stated in the article. Do not add interpretations."
+    elif source_tier == 3:
+        system_prompt += "\n\nIMPORTANT: Base your post strictly on the article's facts. Do not add external information."
+    elif source_tier >= 4:
+        system_prompt += "\n\nIMPORTANT: This is a high-credibility source. You may add brief context, but keep the post factual and concise."
+    if source_tier >= 4:
+        temperature = min(temperature, 0.3)
+        max_tokens = min(max_tokens, 800)
+
     try:
         resp = client.chat.completions.create(
             model=MODEL,
@@ -145,7 +158,7 @@ def generate_posts_batch(batch_size: int = 20, force_validation: bool = False) -
 
         # Determine if validation is required
         should_validate = force_validation or (source_tier >= 3)
-        force_moderation = source_tier >= 4
+        force_moderation = should_force_moderation(art)
 
         if should_validate:
             validation_result = validate_generated_post(

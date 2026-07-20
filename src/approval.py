@@ -16,6 +16,15 @@ from src import db
 from src.publisher_queue import calculate_priority, schedule_article
 
 
+def should_force_moderation(article: dict) -> bool:
+    """Check if an article should be force-moderated based on source tier.
+
+    Returns True when source_tier >= 4, meaning the article needs
+    manual review before publishing regardless of auto-approval rules.
+    """
+    return article.get("source_tier", 3) >= 4
+
+
 def approve_and_schedule(article_id: int, priority: int | None = None) -> bool:
     """Approve an article and schedule it in the publisher queue.
 

@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from datetime import datetime, timezone
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -441,6 +442,46 @@ with st.sidebar:
     st.metric("Ожидают модерации", row["pending"])
     st.metric("Одобрено", row["approved"])
     st.metric("Опубликовано", row["published"])
+
+    # ── Состояние системы ──────────────────────────────────────────────────────
+    st.subheader("Состояние системы")
+    try:
+        # Check DB
+        db_ok = True
+        c2 = get_conn()
+        c2.execute("SELECT 1")
+        c2.close()
+        st.success("✅ БД: подключена")
+    except Exception as e:
+        db_ok = False
+        st.error(f"❌ БД: {e}")
+
+    try:
+        c3 = get_conn()
+        last = c3.execute(
+            "SELECT published_at, source_id FROM articles ORDER BY published_at DESC LIMIT 1"
+        ).fetchone()
+        c3.close()
+        if last and last["published_at"]:
+            hours_ago = (datetime.now(timezone.utc) - last["published_at"]).total_seconds() / 3600
+            st.metric("Последняя статья", f"{hours_ago:.1f} ч назад")
+        else:
+            st.info("Нет статей")
+    except Exception as e:
+        st.error(f"Ошибка: {e}")
+
+    try:
+        now = datetime.now(timezone.utc)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        c4 = get_conn()
+        today_count = c4.execute(
+            "SELECT COUNT(*) AS cnt FROM articles WHERE published_at >= %s",
+            (midnight,),
+        ).fetchone()["cnt"]
+        c4.close()
+        st.metric("За сегодня", today_count)
+    except Exception:
+        pass
 
     st.subheader("Источники")
     sources = get_sources(active_only=True)

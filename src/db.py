@@ -95,6 +95,19 @@ def get_sources(active_only: bool = True) -> list[dict]:
         return list(rows)
 
 
+def get_unprocessed_with_embedding() -> list[dict]:
+    """Return articles that have embeddings but haven't been dedup-checked yet."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT id, title, content_clean, embedding, published_at
+               FROM articles
+               WHERE embedding IS NOT NULL
+                 AND is_duplicate = FALSE
+               ORDER BY published_at DESC"""
+        ).fetchall()
+        return list(rows)
+
+
 def update_last_fetched(source_id: int) -> None:
     with get_conn() as conn:
         conn.execute(

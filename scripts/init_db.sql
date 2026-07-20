@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS articles (
     posted BOOLEAN DEFAULT FALSE,
 
     -- Фаза 2: эмбеддинги
-    embedding VECTOR(1024),
+    embedding VECTOR(384),
 
     -- Фаза 3: генерация + одобрение
     approval_status TEXT DEFAULT 'auto',

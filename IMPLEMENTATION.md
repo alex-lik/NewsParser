@@ -113,13 +113,13 @@ _Источник: TelegramNewsChannel.md, раздел «Часть 1: Улуч
 
 _Источник: TelegramNewsChannel.md, раздел «Фаза 2: Семантическая дедупликация»_
 
-- [ ] **2.1** `src/embedder.py`:
+- [x] **2.1** `src/embedder.py`:
   ```python
   model = SentenceTransformer("Qwen/Qwen3-Embedding-4B", device="cpu")
   def get_embedding(text): model.encode(text[:8000], normalize_embeddings=True)
   def embed_new_articles(): batch update articles SET embedding = ...
   ```
-- [ ] **2.2** Обновить `deduper.py`:
+- [x] **2.2** Обновить `deduper.py`:
   - Векторный поиск через pgvector (`embedding <=> %s::vector AS distance`)
   - Порог: `distance < 0.18-0.22` → кандидат на дубликат
   - Окно поиска: 14 дней

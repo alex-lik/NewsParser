@@ -251,13 +251,13 @@ _Источник: TelegramNewsChannel.md, раздел «Пост-валида�
 
 _Источник: TelegramNewsChannel.md, раздел «Event Clustering»_
 
-- [ ] **EC.1** `src/event_clusterer.py`:
+- [x] **EC.1** `src/event_clusterer.py`:
   - `find_or_create_cluster(article_id)` — поиск похожих по эмбеддингам
   - `run_periodic_clustering(hours=6)` — фоновая кластеризация
   - Метка `is_canonical` — лучшая статья в кластере
-- [ ] **EC.2** Интеграция в `fetcher.py`:
+- [x] **EC.2** Интеграция в `fetcher.py`:
   - После успешной дедупы → создать/найти кластер
-- [ ] **EC.3** Обновить публикацию — только канонические статьи
+- [x] **EC.3** Обновить публикацию — только канонические статьи
 - [ ] **EC.4** Секция кластеров в `dashboard.py` (новая вкладка)
 
 ---

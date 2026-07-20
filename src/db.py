@@ -95,6 +95,33 @@ def get_sources(active_only: bool = True) -> list[dict]:
         return list(rows)
 
 
+def get_articles_for_generation(limit: int = 50) -> list[dict]:
+    """Return non-duplicate unposted articles that need a Telegram post generated."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT a.*, s.name AS source_name
+               FROM articles a
+               JOIN sources s ON a.source_id = s.id
+               WHERE a.is_duplicate = FALSE
+                 AND a.posted = FALSE
+                 AND a.generated_post_text IS NULL
+                 AND a.content_clean IS NOT NULL
+               ORDER BY a.published_at DESC
+               LIMIT %s""",
+            (limit,),
+        ).fetchall()
+        return list(rows)
+
+
+def save_generated_post(article_id: int, post_text: str) -> None:
+    """Store the LLM-generated post text for an article."""
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE articles SET generated_post_text = %s WHERE id = %s",
+            (post_text, article_id),
+        )
+
+
 def get_unprocessed_with_embedding() -> list[dict]:
     """Return articles that have embeddings but haven't been dedup-checked yet."""
     with get_conn() as conn:

@@ -1,0 +1,16 @@
+topics:
+  - name: ukraine_world
+    display_name: Украина + Мир
+    channel_id: null
+    keywords: [Украина, Зеленский, война, РФ, Україна, Зеленський, війна]
+    priority: 1
+  - name: world_news
+    display_name: Мировые новости
+    channel_id: null
+    keywords: [США, Европа, Британия, EU, NATO, Biden, Trump, Europe, Britain]
+    priority: 2
+  - name: technology
+    display_name: Технологии
+    channel_id: null
+    keywords: [IT, AI, технологии, Google, Apple, Tesla, tech, digital, стартап]
+    priority: 3

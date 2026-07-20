@@ -19,14 +19,14 @@
 
 _Полный стек: Docker Compose, pgvector/postgres, .env, requirements.txt_
 
-- [ ] **0.1** Создать `docker-compose.yml`:
+- [x] **0.1** Создать `docker-compose.yml`:
   ```yaml
   services:
     postgres: pgvector/pgvector:pg16
     app: build: ., depends_on: postgres
   ```
-- [ ] **0.2** Создать `Dockerfile` (python:3.12-slim, рабочая директория /app)
-- [ ] **0.3** Создать `.env`:
+- [x] **0.2** Создать `Dockerfile` (python:3.12-slim, рабочая директория /app) — готово, проверено
+- [x] **0.3** Создать `.env`:
   ```
   POSTGRES_USER=newsuser
   POSTGRES_PASSWORD=***

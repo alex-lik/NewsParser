@@ -6,6 +6,7 @@ from trafilatura import extract, fetch_url
 
 from src import db
 from src.media import extract_images_from_rss, get_main_image
+from src.alerts import send_alert
 
 
 def _feed_summary(entry: dict) -> str | None:
@@ -38,6 +39,10 @@ def fetch_and_save() -> None:
             feed = feedparser.parse(rss_url)
         except Exception as e:
             logger.error("Failed to parse feed {name}: {e}", name=source_name, e=e)
+            send_alert(
+                f"RSS parse failed for {source_name}: {e}",
+                level="warning",
+            )
             continue
 
         entries = feed.get("entries", [])[:30]

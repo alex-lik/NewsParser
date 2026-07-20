@@ -10,6 +10,7 @@ from src import db
 from src import style_manager
 from src.approval import queue_for_approval
 from src.post_validator import validate_generated_post
+from src.alerts import send_alert
 
 MODEL = "llama-3.3-70b-versatile"
 
@@ -116,6 +117,7 @@ def generate_post(article: dict) -> str | None:
         return raw
     except Exception as exc:
         logger.error("Post generation error for article {}: {}", article.get("id"), exc)
+        send_alert(f"Post generation error for article {article.get('id')}: {exc}", level="warning")
         return None
 
 

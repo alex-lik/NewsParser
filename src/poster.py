@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from src import db
+from src.alerts import send_alert
 
 load_dotenv()
 
@@ -193,6 +194,7 @@ def publish_article(article: dict) -> bool:
         logger.info("Published article {id}: {title}", id=article_id, title=article.get("title", "")[:60])
     else:
         logger.warning("Failed to publish article {id}", id=article_id)
+        send_alert(f"Failed to publish article {article_id}", level="warning")
     return any_ok
 
 

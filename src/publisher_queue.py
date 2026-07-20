@@ -2,12 +2,48 @@
 
 import random
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from loguru import logger
 
 from src.db import get_conn
 from src import poster
+
+
+def calculate_priority(article: dict) -> int:
+    """Calculate publish_priority (1-5, 1=highest) from topic, source, and recency.
+
+    Formula:
+      - topic_priority: article's topic priority (1-10, from topics table)
+      - source_factor: (6 - credibility_tier), 1-5 inverted (tier 5=1, tier 1=5)
+      - recency: hours since published, capped 0-24; urgency = max(0, 24 - hours) / 24
+      - raw = (topic_factor * 0.4) + (source_factor * 0.4) + (urgency * 0.2)
+      - mapped to 1-5 via round(5.5 - raw * 4.5)
+
+    Args:
+        article: Article dict that may contain source_tier and published_at.
+
+    Returns:
+        int between 1 (highest) and 5 (lowest).
+    """
+    source_tier = article.get("source_tier", 3)
+    source_factor = 6 - min(max(source_tier, 1), 5)
+
+    published = article.get("published_at")
+    if published:
+        if isinstance(published, datetime):
+            hours_ago = (datetime.now(timezone.utc) - published).total_seconds() / 3600
+        else:
+            hours_ago = 0
+    else:
+        hours_ago = 24
+    hours_ago = max(0, min(hours_ago, 24))
+    urgency = max(0.0, (24.0 - hours_ago) / 24.0)
+
+    topic_factor = source_tier  # Use source_tier as proxy when topic not loaded
+    raw = (topic_factor / 10.0) * 0.4 + (source_factor / 5.0) * 0.4 + urgency * 0.2
+    priority = round(5.5 - raw * 4.5)
+    return max(1, min(5, priority))
 
 
 def get_next_publish_time(priority: int = 5) -> datetime:

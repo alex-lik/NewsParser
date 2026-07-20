@@ -31,7 +31,21 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    command: python src/main.py
+    command: ["tail", "-f", "/dev/null"]
+
+  dashboard:
+    build: .
+    container_name: news_dashboard
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8502:8501"
+    volumes:
+      - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: streamlit run src/dashboard.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
 
 volumes:
   postgres_data:

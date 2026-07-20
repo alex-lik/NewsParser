@@ -1,5 +1,6 @@
 """Streamlit moderation dashboard for NewsParser."""
 
+import json
 import os
 import sys
 
@@ -132,6 +133,15 @@ with tab_moderation:
                 _source_badge_html(source) + f"&nbsp; Дата: {published}",
                 unsafe_allow_html=True,
             )
+            # Show validation warning if present
+            validation_issues = art.get("validation_issues")
+            if validation_issues:
+                try:
+                    issues_list = json.loads(validation_issues) if isinstance(validation_issues, str) else validation_issues
+                    if issues_list:
+                        st.warning("⚠️ " + "; ".join(issues_list) if isinstance(issues_list, list) else f"⚠️ {validation_issues}")
+                except (json.JSONDecodeError, TypeError):
+                    st.warning(f"⚠️ {validation_issues}")
             full_text = art.get("content_clean") or ""
             preview = full_text[:200]
             if preview:

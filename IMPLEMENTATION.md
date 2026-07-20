@@ -43,8 +43,8 @@ _Полный стек: Docker Compose, pgvector/postgres, .env, requirements.tx
   CREATE INDEX idx_articles_embedding ON articles USING ivfflat (embedding vector_cosine_ops);
   ```
 - [ ] **0.5** Создать `config/sources.yaml` (11 источников, формат имя/url/топик)
-- [ ] **0.6** Создать `requirements.txt` (все зависимости: feedparser, trafilatura, streamlit, psycopg, pgvector, groq, sentence-transformers, rapidfuzz, beautifulsoup4, python-telegram-bot, apscheduler, pandas, python-dotenv, httpx, loguru)
-- [ ] **0.7** Собрать compose: `docker compose build && docker compose up -d`
+- [~] **0.4** `requirements-docker.txt` создан, Dockerfile + docker compose build в работе (opencode)
+- [ ] **0.5** Собрать compose: `docker compose build && docker compose up -d`
 - [ ] **0.8** Проверить БД: `psql -U newsuser -d news_aggregator -c "\dt"`
 
 ---

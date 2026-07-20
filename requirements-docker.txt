@@ -1,0 +1,31 @@
+# Core
+feedparser
+trafilatura
+httpx
+pyyaml
+loguru
+python-dotenv
+icecream
+
+# Database
+psycopg[binary]
+pgvector
+
+# ML / Embeddings
+sentence-transformers
+
+# LLM
+groq
+
+# Telegram
+python-telegram-bot
+
+# Streamlit UI
+streamlit
+pandas
+
+# Utils
+rapidfuzz
+beautifulsoup4
+apscheduler
+lxml

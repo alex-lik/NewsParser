@@ -1,0 +1,12 @@
+.venv/
+.git/
+__pycache__/
+*.pyc
+.venv*
+.env
+news.db
+*.md
+TelegramNewsChannel.md
+IMPLEMENTATION.md
+README.md
+my_groups.py

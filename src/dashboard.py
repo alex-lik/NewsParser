@@ -86,7 +86,7 @@ st.set_page_config(page_title="News Aggregator — Модерация", layout="
 
 st.title("📰 News Aggregator — Модерация")
 
-tab_moderation, tab_topics, tab_styles, tab_clusters = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры"])
+tab_moderation, tab_topics, tab_styles, tab_clusters, tab_sources = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры", "Источники"])
 
 # ── Модерация tab ──────────────────────────────────────────────────────────────
 with tab_moderation:
@@ -421,6 +421,79 @@ with tab_clusters:
                                     conn.close()
                                     st.rerun()
                         st.divider()
+
+# ── Источники tab ──────────────────────────────────────────────────────────────
+with tab_sources:
+    st.subheader("Управление источниками")
+
+    conn = get_conn()
+    sources = list(conn.execute("SELECT * FROM sources ORDER BY name").fetchall())
+    conn.close()
+
+    if not sources:
+        st.info("Нет источников.")
+    else:
+        # Prepare data for the editor
+        editor_data = []
+        for s in sources:
+            editor_data.append({
+                "id": s["id"],
+                "name": s["name"],
+                "rss_url": s["rss_url"],
+                "credibility_tier": s["credibility_tier"],
+                "trust_score": s["trust_score"],
+                "category": s["category"],
+                "notes": s["notes"],
+                "active": s["active"],
+            })
+
+        edited_df = st.data_editor(
+            editor_data,
+            column_config={
+                "id": st.column_config.NumberColumn("ID", disabled=True),
+                "name": "Название",
+                "rss_url": "RSS URL",
+                "credibility_tier": st.column_config.NumberColumn("Уровень доверия", min_value=1, max_value=5, step=1),
+                "trust_score": st.column_config.NumberColumn("Оценка доверия", min_value=0.0, max_value=10.0, step=0.1, format="%.1f"),
+                "category": "Категория",
+                "notes": "Заметки",
+                "active": st.column_config.CheckboxColumn("Активен"),
+            },
+            hide_index=True,
+            use_container_width=True,
+            key="source_editor",
+        )
+
+        if st.button("Сохранить изменения", type="primary", use_container_width=True):
+            conn = get_conn()
+            errors = 0
+            for row in edited_df:
+                try:
+                    conn.execute(
+                        """UPDATE sources
+                           SET name = %s, rss_url = %s, credibility_tier = %s,
+                               trust_score = %s, category = %s, notes = %s, active = %s
+                           WHERE id = %s""",
+                        (
+                            row["name"],
+                            row["rss_url"],
+                            row["credibility_tier"],
+                            row["trust_score"],
+                            row["category"],
+                            row["notes"],
+                            row["active"],
+                            row["id"],
+                        ),
+                    )
+                except Exception as e:
+                    errors += 1
+                    st.error(f"Ошибка обновления источника #{row.get('id', '?')}: {e}")
+            conn.close()
+            if errors == 0:
+                st.success(f"✅ Все {len(edited_df)} источников сохранены.")
+                st.rerun()
+            else:
+                st.warning(f"Сохранено с {errors} ошибками.")
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:

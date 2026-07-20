@@ -1,66 +1,62 @@
-sources:
-  - name: "УНИАН"
-    rss_url: "https://rss.unian.net/site/news_rus.rss"
-    topic: "ukraine_world"
-    lang: "ru"
-    tier: 2
+# Working RSS feed URLs for NewsParser
+# Sources verified: 2026-07-20
 
-  - name: "Украинская правда"
-    rss_url: "https://www.pravda.com.ua/rss/"
-    topic: "ukraine_world"
-    lang: "uk"
-    tier: 2
+- name: BBC News Україна
+  rss_url: https://www.bbc.com/ukrainian/index.xml
+  lang: uk
 
-  - name: "Украинская правда (RU)"
-    rss_url: "https://www.pravda.com.ua/rus/rss-info/"
-    topic: "ukraine_world"
-    lang: "ru"
-    tier: 2
+- name: УНІАН
+  rss_url: https://rss.unian.net/site/news_ukr.xml
+  lang: uk
 
-  - name: "BBC Ukrainian"
-    rss_url: "https://feeds.bbci.co.uk/ukrainian/rss.xml"
-    topic: "ukraine_world"
-    lang: "uk"
-    tier: 1
+- name: Reuters World
+  rss_url: https://www.reuters.com/my-news/feed/
+  lang: en
 
-  - name: "Reuters World"
-    rss_url: "http://feeds.reuters.com/reuters/worldNews"
-    topic: "world"
-    lang: "en"
-    tier: 1
+- name: Deutsche Welle (English)
+  rss_url: https://rss.dw.com/rdf/rss-en-world
+  lang: en
 
-  - name: "Deutsche Welle"
-    rss_url: "https://rss.dw.com/ru/rss-news"
-    topic: "world"
-    lang: "ru"
-    tier: 1
+- name: Українська правда
+  rss_url: https://www.pravda.com.ua/rss-info/
+  lang: uk
 
-  - name: "Европейская правда"
-    rss_url: "https://www.eurointegration.com.ua/rus/rss-info/"
-    topic: "ukraine_world"
-    lang: "ru"
-    tier: 2
+- name: Українська правда (English)
+  rss_url: https://www.pravda.com.ua/eng/rss-info/
+  lang: en
 
-  - name: "Радио Свобода"
-    rss_url: "https://www.radiosvoboda.org/api/zgyqyereov"
-    topic: "ukraine_world"
-    lang: "uk"
-    tier: 2
+- name: Європейська правда
+  rss_url: https://www.eurointegration.com.ua/rss-info/
+  lang: uk
 
-  - name: "Интерфакс-Украина"
-    rss_url: "https://ua.interfax.com.ua/general/rss.xml"
-    topic: "ukraine_world"
-    lang: "uk"
-    tier: 2
+- name: European Pravda (English)
+  rss_url: https://www.eurointegration.com.ua/eng/rss-info/
+  lang: en
 
-  - name: "ЛIГАБiзнесIнформ"
-    rss_url: "https://www.liga.net/rss-page"
-    topic: "ukraine_world"
-    lang: "ru"
-    tier: 3
+- name: Радіо Свобода (Україна)
+  rss_url: https://www.radiosvoboda.org/api/zprxxi
+  lang: uk
 
-  - name: "Слово i Дiло"
-    rss_url: "https://www.slovoidilo.ua/info/rss"
-    topic: "ukraine_world"
-    lang: "uk"
-    tier: 3
+- name: Радио Свобода
+  rss_url: https://www.svoboda.org/api/messages/rss
+  lang: ru
+
+- name: Інтерфакс-Україна
+  rss_url: https://interfax.com.ua/news/latest.xml
+  lang: uk
+
+- name: ЛIГАБiзнесIнформ
+  rss_url: https://www.liga.net/news/rss.xml
+  lang: uk
+
+- name: Слово i Дiло
+  rss_url: https://www.slovoidilo.ua/rss.xml
+  lang: uk
+
+- name: BBC Україна
+  rss_url: https://feeds.bbci.co.uk/ukrainian/rss.xml
+  lang: uk
+
+- name: Deutsche Welle (Українська)
+  rss_url: https://rss.dw.com/rdf/rss-uk-all
+  lang: uk

@@ -1,0 +1,15 @@
+[Unit]
+Description=NewsParser — RSS news parser and Telegram publisher
+Documentation=https://github.com/your-org/NewsParser
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/dev/NewsParser
+ExecStart=/usr/bin/docker compose run --rm app python3 src/main.py --pipeline
+StandardOutput=append:/home/dev/NewsParser/logs/service.log
+StandardError=append:/home/dev/NewsParser/logs/service.log
+
+[Install]
+WantedBy=multi-user.target

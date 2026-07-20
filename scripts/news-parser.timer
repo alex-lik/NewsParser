@@ -1,0 +1,11 @@
+[Unit]
+Description=NewsParser timer — runs pipeline every 30 minutes
+Documentation=https://github.com/your-org/NewsParser
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30min
+Unit=news-parser.service
+
+[Install]
+WantedBy=timers.target

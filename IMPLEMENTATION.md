@@ -233,16 +233,16 @@ _Источник: TelegramNewsChannel.md, разделы «Стили»_
 
 _Источник: TelegramNewsChannel.md, раздел «Пост-валидатор»_
 
-- [ ] **PV.1** `src/post_validator.py`:
+- [x] **PV.1** `src/post_validator.py`:
   ```python
   def validate_generated_post(original_text, generated_post):
       # LLM проверка: has_hallucination, confidence, issues
   ```
-- [ ] **PV.2** Промпт валидатора (строгий JSON-формат)
-- [ ] **PV.3** Интеграция в `post_generator.py`:
+- [x] **PV.2** Промпт валидатора (строгий JSON-формат)
+- [x] **PV.3** Интеграция в `post_generator.py`:
   - source_tier >= 3 → валидация
   - source_tier >= 4 → принудительная валидация
-- [ ] **PV.4** Интеграция в `approval.py`:
+- [x] **PV.4** Интеграция в `approval.py`:
   - Если `has_hallucination && confidence > 0.65` → принудительно на модерацию
 
 ---

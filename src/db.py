@@ -122,6 +122,23 @@ def save_generated_post(article_id: int, post_text: str) -> None:
         )
 
 
+def set_approval_status(article_id: int, status: str, deadline=None) -> None:
+    """Update approval_status and optionally approval_deadline for an article."""
+    with get_conn() as conn:
+        if deadline is not None:
+            conn.execute(
+                """UPDATE articles
+                   SET approval_status = %s, approval_deadline = %s
+                   WHERE id = %s""",
+                (status, deadline, article_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE articles SET approval_status = %s WHERE id = %s",
+                (status, article_id),
+            )
+
+
 def get_articles_to_publish(limit: int = 50) -> list[dict]:
     """Return articles with generated posts ready to be published."""
     with get_conn() as conn:

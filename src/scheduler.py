@@ -3,6 +3,7 @@
 from apscheduler.schedulers.background import BackgroundScheduler
 from loguru import logger
 
+from src.approval import process_auto_approve
 from src.deduper import mark_duplicates
 from src.fetcher import fetch_and_save
 from src.poster import publish_approved
@@ -45,6 +46,16 @@ def _generate_job() -> None:
         logger.error("Scheduler: generate_posts_batch failed: {e}", e=e)
 
 
+def _approval_job() -> None:
+    """Auto-approve articles whose deadline has passed."""
+    try:
+        count = process_auto_approve()
+        if count > 0:
+            logger.info("Scheduler: auto-approved {} articles", count)
+    except Exception as e:
+        logger.error("Scheduler: process_auto_approve failed: {e}", e=e)
+
+
 def start() -> None:
     """Add all scheduled jobs and start the background scheduler."""
     scheduler.add_job(
@@ -64,6 +75,12 @@ def start() -> None:
         "interval",
         minutes=3,
         id="generate_posts",
+    )
+    scheduler.add_job(
+        _approval_job,
+        "interval",
+        minutes=2,
+        id="auto_approval",
     )
     scheduler.start()
     logger.info("Scheduler started")

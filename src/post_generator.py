@@ -7,6 +7,7 @@ from groq import Groq
 from loguru import logger
 
 from src import db
+from src.approval import queue_for_approval
 
 MODEL = "llama-3.3-70b-versatile"
 
@@ -91,6 +92,7 @@ def generate_posts_batch(batch_size: int = 20) -> dict:
         post_text = generate_post(art)
         if post_text:
             db.save_generated_post(art["id"], post_text)
+            queue_for_approval(art["id"])
             stats["generated"] += 1
             logger.info(
                 "Generated post for article {}: {}",

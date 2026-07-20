@@ -17,6 +17,33 @@ from src.db import (
 from src.fetcher import fetch_and_save
 from src.deduper import mark_duplicates
 
+SOURCE_COLORS = {
+    "BBC Ukrainian": "#E3F2FD",
+    "УНИАН": "#FFEBEE",
+    "Украинская правда": "#FFF8E1",
+    "Reuters World": "#F5F5F5",
+    "Deutsche Welle": "#E0F7FA",
+    "Европейская правда": "#E8F5E9",
+    "Радио Свобода": "#FFF3E0",
+    "Интерфакс-Украина": "#F3E5F5",
+    "ЛIГАБiзнесIнформ": "#E0F2F1",
+    "Слово i Дiло": "#FCE4EC",
+}
+
+DEFAULT_SOURCE_COLOR = "#F5F5F5"
+
+
+def _source_badge_html(name: str) -> str:
+    color = SOURCE_COLORS.get(name, DEFAULT_SOURCE_COLOR)
+    return (
+        f'<span style="background-color:{color};'
+        f'padding:2px 8px;border-radius:4px;'
+        f'font-size:0.85em;font-weight:600;'
+        f'display:inline-block;margin-right:4px;">'
+        f"{name}</span>"
+    )
+
+
 st.set_page_config(page_title="News Aggregator — Модерация", layout="wide")
 
 st.title("📰 News Aggregator — Модерация")
@@ -44,10 +71,17 @@ for art in articles:
         st.markdown(f"**{art['title']}**")
         source = art.get("source_name", "—")
         published = art.get("published_at", "—")
-        st.caption(f"Источник: {source} | Дата: {published}")
-        preview = (art.get("content_clean") or "")[:200]
+        st.markdown(
+            _source_badge_html(source) + f"&nbsp; Дата: {published}",
+            unsafe_allow_html=True,
+        )
+        full_text = art.get("content_clean") or ""
+        preview = full_text[:200]
         if preview:
-            st.text(preview + ("..." if len(art.get("content_clean") or "") > 200 else ""))
+            st.text(preview + ("..." if len(full_text) > 200 else ""))
+        if full_text:
+            with st.expander("▶️ Читать полностью"):
+                st.write(full_text)
         url = art.get("url", "")
         if url:
             st.markdown(f"[Открыть статью]({url})")
@@ -86,4 +120,12 @@ with st.sidebar:
     st.subheader("Источники")
     sources = get_sources(active_only=True)
     for s in sources:
-        st.markdown(f"- {s['name']}")
+        name = s["name"]
+        color = SOURCE_COLORS.get(name, DEFAULT_SOURCE_COLOR)
+        st.markdown(
+            f'<span style="background-color:{color};'
+            f'padding:2px 8px;border-radius:4px;'
+            f'font-size:0.9em;display:inline-block;'
+            f'margin-bottom:4px;">{name}</span>',
+            unsafe_allow_html=True,
+        )

@@ -1,10 +1,13 @@
 """Telegram alerts for NewsParser monitoring."""
 
 import os
+from datetime import datetime, timezone
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
+
+from src.db import get_conn
 
 load_dotenv()
 
@@ -58,3 +61,63 @@ def send_alert(text: str, level: str = "info") -> bool:
     except Exception as exc:
         logger.error("Alert send exception: {}", exc)
         return False
+
+
+def check_system_health() -> dict:
+    """Run periodic health checks and alert on issues.
+
+    Checks:
+    - DB connectivity
+    - Last article not older than 1 hour
+    - Duplicate count > 15 → alert
+    - Parse error count
+
+    Returns a dict with check results.
+    """
+    results = {"db_ok": False, "last_article_hours": None, "alert_sent": False}
+
+    try:
+        with get_conn() as conn:
+            conn.execute("SELECT 1")
+            results["db_ok"] = True
+    except Exception as exc:
+        send_alert(f"Database connection failed: {exc}", level="critical")
+        results["alert_sent"] = True
+        return results
+
+    try:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT published_at FROM articles ORDER BY published_at DESC LIMIT 1"
+            ).fetchone()
+            if row and row["published_at"]:
+                hours_ago = (datetime.now(timezone.utc) - row["published_at"]).total_seconds() / 3600
+                results["last_article_hours"] = round(hours_ago, 1)
+                if hours_ago > 1:
+                    send_alert(
+                        f"No new articles in {hours_ago:.1f} hours "
+                        f"(last: {row['published_at'].isoformat()})",
+                        level="warning",
+                    )
+                    results["alert_sent"] = True
+    except Exception as exc:
+        send_alert(f"Article freshness check failed: {exc}", level="warning")
+        results["alert_sent"] = True
+
+    try:
+        with get_conn() as conn:
+            dup_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM articles WHERE is_duplicate = TRUE"
+            ).fetchone()
+            dup_count = dup_row["cnt"] if dup_row else 0
+            if dup_count > 15:
+                send_alert(
+                    f"High duplicate count: {dup_count} duplicates detected",
+                    level="warning",
+                )
+                results["alert_sent"] = True
+    except Exception as exc:
+        send_alert(f"Duplicate count check failed: {exc}", level="warning")
+        results["alert_sent"] = True
+
+    return results

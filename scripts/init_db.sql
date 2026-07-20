@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS topics (
     keywords TEXT,
     priority INTEGER DEFAULT 5,
     active BOOLEAN DEFAULT TRUE,
-    style_id INTEGER
+    style_id INTEGER REFERENCES styles(id) ON DELETE SET NULL
 );
 
 -- Article ↔ Topics mapping

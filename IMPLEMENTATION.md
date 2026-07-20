@@ -70,7 +70,7 @@ _Источник: TelegramNewsChannel.md, раздел «Фаза 1: MVP» + г
 - [x] **1.4** `src/deduper.py` — дедупликация title-based (rapidfuzz, проверено)
   - `mark_duplicates_simple()`: быстрая проверка по заголовку через rapidfuzz (порог 82%)
   - `mark_duplicates_advanced()` (заготовка под Фазу 2)
-- [ ] **1.5** `src/dashboard.py` — Streamlit-дашборд:
+- [x] **1.5** `src/dashboard.py` — Streamlit (кнопки fetch+dedup, модерация статей, сайдбар статистики)
   - Кнопка "Спарсить новые новости" (fetch + dedup)
   - Кнопка "Проверить дубликаты"
   - Список новых статей с превью

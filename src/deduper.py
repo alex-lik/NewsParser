@@ -7,6 +7,7 @@ from rapidfuzz import fuzz
 
 from src.db import get_articles_for_review, get_unprocessed_with_embedding, mark_as_duplicate
 from src.llm_judge import judge_candidates
+from src.event_clusterer import run_periodic_clustering
 
 
 def _normalize_title(title: str) -> str:
@@ -218,7 +219,14 @@ def _resolve_source_name(conn, article_id) -> str:
 
 
 def mark_duplicates() -> None:
-    """Run all deduplication passes."""
+    """Run all deduplication passes and cluster non-duplicate articles."""
     mark_duplicates_simple()
     dedup_embedding()
     dedup_llm()
+    # Cluster non-duplicate articles that don't have a cluster yet
+    try:
+        stats = run_periodic_clustering(hours=48)
+        if stats.get("clustered"):
+            logger.info("Clustered {} articles after dedup", stats["clustered"])
+    except Exception as exc:
+        logger.error("Periodic clustering after dedup failed: {}", exc)

@@ -18,6 +18,7 @@ from telegram.ext import (
 
 from src.db import get_conn, set_approval_status, save_generated_post
 from src.approval import get_pending_approval
+from src import style_manager
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
@@ -26,10 +27,13 @@ CHAT_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 _current_mode: str = "semi"  # "semi" | "auto"
 
 COMMANDS_HELP = (
-    "/start  — this help message\n"
-    "/mode   — show / toggle approval mode\n"
-    "/stats  — system statistics\n"
-    "/review — review pending articles"
+    "/start    — this help message\n"
+    "/mode     — show / toggle approval mode\n"
+    "/stats    — system statistics\n"
+    "/review   — review pending articles\n"
+    "/styles   — list all styles with versions\n"
+    "/setstyle — assign a style to a topic\n"
+    "/viewstyle — show full style details"
 )
 
 WAITING_EDIT_TEXT = 1
@@ -214,6 +218,125 @@ async def cancel_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     return ConversationHandler.END
 
 
+async def cmd_styles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """List all styles with versions."""
+    try:
+        styles = style_manager.get_all_styles()
+    except Exception as exc:
+        logger.error("Failed to fetch styles: {}", exc)
+        await update.message.reply_text("Error fetching styles. Check logs.")
+        return
+
+    if not styles:
+        await update.message.reply_text("No styles found.")
+        return
+
+    lines = []
+    for s in styles:
+        version = s.get("version", "-")
+        lines.append(f"• {s['name']} (v{version})")
+    await update.message.reply_text("\n".join(lines))
+
+
+async def cmd_setstyle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Assign a style to a topic: /setstyle <topic_name> <style_name>"""
+    args = context.args or []
+    if len(args) < 2:
+        await update.message.reply_text("Usage: /setstyle <topic_name> <style_name>")
+        return
+
+    topic_name = args[0]
+    style_name = args[1]
+
+    # Find style by name
+    try:
+        all_styles = style_manager.get_all_styles()
+    except Exception as exc:
+        logger.error("Failed to fetch styles: {}", exc)
+        await update.message.reply_text("Error fetching styles. Check logs.")
+        return
+
+    style = None
+    for s in all_styles:
+        if s["name"] == style_name:
+            style = s
+            break
+
+    if style is None:
+        await update.message.reply_text(f"Style not found: {style_name}")
+        return
+
+    # Find topic by name
+    try:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT id, name FROM topics WHERE name = %s", (topic_name,)
+            ).fetchone()
+    except Exception as exc:
+        logger.error("Failed to query topics: {}", exc)
+        await update.message.reply_text("Error querying topics. Check logs.")
+        return
+
+    if row is None:
+        await update.message.reply_text(f"Topic not found: {topic_name}")
+        return
+
+    # Assign style to topic
+    try:
+        style_manager.assign_style_to_topic(topic_name, style["id"])
+    except Exception as exc:
+        logger.error("Failed to assign style to topic: {}", exc)
+        await update.message.reply_text("Error assigning style. Check logs.")
+        return
+
+    await update.message.reply_text(
+        f"Style '{style_name}' assigned to topic '{topic_name}'"
+    )
+
+
+async def cmd_viewstyle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show full style details: /viewstyle <style_name>"""
+    args = context.args or []
+    if not args:
+        await update.message.reply_text("Usage: /viewstyle <style_name>")
+        return
+
+    style_name = args[0]
+
+    try:
+        all_styles = style_manager.get_all_styles()
+    except Exception as exc:
+        logger.error("Failed to fetch styles: {}", exc)
+        await update.message.reply_text("Error fetching styles. Check logs.")
+        return
+
+    style = None
+    for s in all_styles:
+        if s["name"] == style_name:
+            style = s
+            break
+
+    if style is None:
+        await update.message.reply_text(f"Style not found: {style_name}")
+        return
+
+    fields = [
+        ("name", style.get("name", "")),
+        ("display_name", style.get("display_name", "")),
+        ("prompt_template", style.get("prompt_template", "")),
+        ("temperature", style.get("temperature", "")),
+        ("max_tokens", style.get("max_tokens", "")),
+        ("editorial_rules", style.get("editorial_rules", "")),
+        ("description", style.get("description", "")),
+        ("version", style.get("version", "")),
+    ]
+
+    lines = []
+    for field, value in fields:
+        lines.append(f"{field}: {value}")
+    await update.message.reply_text("\n".join(lines))
+
+
 async def notify_admin(article_id: int, title: str, post_preview: str) -> None:
     """Send admin notification about a new approval queue item."""
     try:
@@ -259,6 +382,9 @@ def _build_app() -> Application:
     app.add_handler(CommandHandler("mode", cmd_mode))
     app.add_handler(CommandHandler("stats", cmd_stats))
     app.add_handler(CommandHandler("review", cmd_review))
+    app.add_handler(CommandHandler("styles", cmd_styles))
+    app.add_handler(CommandHandler("setstyle", cmd_setstyle))
+    app.add_handler(CommandHandler("viewstyle", cmd_viewstyle))
 
     app.add_handler(CallbackQueryHandler(cb_approve, pattern=r"^approve_\d+$"))
     app.add_handler(CallbackQueryHandler(cb_reject, pattern=r"^reject_\d+$"))

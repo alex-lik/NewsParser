@@ -9,6 +9,7 @@ from loguru import logger
 from src import db
 from src import style_manager
 from src.approval import queue_for_approval
+from src.post_validator import validate_generated_post
 
 MODEL = "llama-3.3-70b-versatile"
 
@@ -118,8 +119,12 @@ def generate_post(article: dict) -> str | None:
         return None
 
 
-def generate_posts_batch(batch_size: int = 20) -> dict:
+def generate_posts_batch(batch_size: int = 20, force_validation: bool = False) -> dict:
     """Fetch pending articles, generate posts, and store them in the DB.
+
+    When source_tier >= 3 or force_validation is True, validates generated posts
+    for hallucinations. When source_tier >= 4 or a hallucination is detected with
+    high confidence, forces moderation instead of auto-approval.
 
     Returns stats dict with found/generated/failed counts.
     """
@@ -128,17 +133,57 @@ def generate_posts_batch(batch_size: int = 20) -> dict:
 
     for art in articles:
         post_text = generate_post(art)
-        if post_text:
-            db.save_generated_post(art["id"], post_text)
-            queue_for_approval(art["id"])
-            stats["generated"] += 1
+        if not post_text:
+            stats["failed"] += 1
+            continue
+
+        db.save_generated_post(art["id"], post_text)
+
+        source_tier = art.get("source_tier", 3)
+
+        # Determine if validation is required
+        should_validate = force_validation or (source_tier >= 3)
+        force_moderation = source_tier >= 4
+
+        if should_validate:
+            validation_result = validate_generated_post(
+                art.get("content_clean", ""),
+                post_text,
+            )
+
+            has_hallucination = validation_result.get("has_hallucination")
+            confidence = validation_result.get("confidence", 0.0)
+            issues = validation_result.get("issues", [])
+
+            # Store validation issues in the article record
+            if issues:
+                with db.get_conn() as conn:
+                    conn.execute(
+                        "UPDATE articles SET validation_issues = %s WHERE id = %s",
+                        (json.dumps(issues, ensure_ascii=False), art["id"]),
+                    )
+
+            # Hallucination with high confidence → force moderation
+            if has_hallucination is True and confidence > 0.65:
+                force_moderation = True
+
+        if force_moderation:
+            db.set_approval_status(art["id"], "pending")
             logger.info(
-                "Generated post for article {}: {}",
+                "Article {} queued for moderation (forced) — source_tier={}, hallucination={}",
                 art["id"],
-                art.get("title", "")[:60],
+                source_tier,
+                force_moderation,
             )
         else:
-            stats["failed"] += 1
+            queue_for_approval(art["id"])
+
+        stats["generated"] += 1
+        logger.info(
+            "Generated post for article {}: {}",
+            art["id"],
+            art.get("title", "")[:60],
+        )
 
     logger.info(
         "Batch generation done: {generated}/{found} generated, {failed} failed",

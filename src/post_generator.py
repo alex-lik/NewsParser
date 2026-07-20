@@ -7,6 +7,7 @@ from groq import Groq
 from loguru import logger
 
 from src import db
+from src import style_manager
 from src.approval import queue_for_approval
 
 MODEL = "llama-3.3-70b-versatile"
@@ -43,6 +44,38 @@ def _truncate(text: str, max_len: int = 4000) -> str:
     return text[:max_len] + ("..." if len(text) > max_len else "")
 
 
+def _get_style_for_article(article: dict) -> dict | None:
+    """Return the first style assigned to one of the article's topics, or None."""
+    article_id = article.get("id")
+    if not article_id:
+        return None
+
+    try:
+        with db.get_conn() as conn:
+            rows = conn.execute(
+                """SELECT t.name
+                   FROM article_topics at
+                   JOIN topics t ON at.topic_id = t.id
+                   WHERE at.article_id = %s
+                   ORDER BY t.priority""",
+                (article_id,),
+            ).fetchall()
+    except Exception as exc:
+        logger.warning("Failed to fetch topics for article {}: {}", article_id, exc)
+        return None
+
+    for row in rows:
+        style = style_manager.get_style_by_topic(row["name"])
+        if style:
+            logger.debug(
+                "Using style '{}' for article {} (topic: {})",
+                style.get("display_name"), article_id, row["name"],
+            )
+            return style
+
+    return None
+
+
 def generate_post(article: dict) -> str | None:
     """Generate a Telegram post for a single article via Groq LLM.
 
@@ -59,15 +92,20 @@ def generate_post(article: dict) -> str | None:
         f"Content:\n{_truncate(article.get('content_clean', ''))}"
     )
 
+    style = _get_style_for_article(article)
+    system_prompt = style["prompt_template"] if style else SYSTEM_PROMPT
+    temperature = style["temperature"] if style else 0.4
+    max_tokens = style["max_tokens"] if style else 1024
+
     try:
         resp = client.chat.completions.create(
             model=MODEL,
             messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_msg},
             ],
-            temperature=0.4,
-            max_tokens=1024,
+            temperature=temperature,
+            max_tokens=max_tokens,
         )
         raw = resp.choices[0].message.content.strip()
         result = json.loads(raw)

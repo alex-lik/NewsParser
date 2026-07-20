@@ -153,11 +153,107 @@ with tab_moderation:
 
 # ── Темы и каналы tab ──────────────────────────────────────────────────────────
 with tab_topics:
+    st.subheader("Добавить / редактировать тему")
+
+    if "edit_topic_id" not in st.session_state:
+        st.session_state["edit_topic_id"] = None
+    if "edit_topic_data" not in st.session_state:
+        st.session_state["edit_topic_data"] = {}
+
+    _edit_id = st.session_state["edit_topic_id"]
+    _ed = st.session_state["edit_topic_data"]
+
+    if _edit_id is not None:
+        st.info(f"Редактирование темы ID {_edit_id}. Нажмите «Отмена» для возврата к добавлению.")
+
+    with st.form("topic_form", clear_on_submit=True):
+        c1, c2 = st.columns(2)
+        with c1:
+            name = st.text_input("Название (topic code, Latin)", value=_ed.get("name", ""))
+        with c2:
+            display_name = st.text_input("Отображаемое имя", value=_ed.get("display_name", ""))
+        c3, c4 = st.columns(2)
+        with c3:
+            channel_id = st.text_input("Канал Telegram (@ или ID)", value=_ed.get("channel_id", ""))
+        with c4:
+            priority = st.number_input("Приоритет (1–10)", min_value=1, max_value=10, value=int(_ed.get("priority", 3)))
+        keywords = st.text_input("Ключевые слова (через запятую)", value=_ed.get("keywords", ""))
+        active = st.checkbox("Активна", value=bool(_ed.get("active", True)))
+
+        form_cols = st.columns(2)
+        with form_cols[0]:
+            submitted = st.form_submit_button(
+                "Обновить тему" if _edit_id is not None else "Добавить тему",
+                use_container_width=True,
+            )
+        with form_cols[1]:
+            cancel_edit = st.form_submit_button("Отмена", use_container_width=True) if _edit_id is not None else False
+
+    if _edit_id is not None and cancel_edit:
+        st.session_state["edit_topic_id"] = None
+        st.session_state["edit_topic_data"] = {}
+        st.rerun()
+
+    if submitted:
+        if not name or not display_name:
+            st.error("Название и отображаемое имя обязательны.")
+        else:
+            conn = get_conn()
+            try:
+                if _edit_id is not None:
+                    conn.execute(
+                        """UPDATE topics
+                           SET name=%s, display_name=%s, channel_id=%s,
+                               priority=%s, keywords=%s, active=%s
+                           WHERE id=%s""",
+                        (name, display_name, channel_id or None, priority, keywords or None, active, _edit_id),
+                    )
+                    st.success(f"Тема «{display_name}» (ID {_edit_id}) обновлена.")
+                    st.session_state["edit_topic_id"] = None
+                    st.session_state["edit_topic_data"] = {}
+                else:
+                    conn.execute(
+                        """INSERT INTO topics (name, display_name, channel_id, priority, keywords, active)
+                           VALUES (%s, %s, %s, %s, %s, %s)""",
+                        (name, display_name, channel_id or None, priority, keywords or None, active),
+                    )
+                    st.success(f"Тема «{display_name}» добавлена.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Ошибка БД: {exc}")
+            finally:
+                conn.close()
+
+    st.divider()
     st.subheader("Все темы")
+
+    all_topics = _get_all_topics()
 
     if not all_topics:
         st.info("Темы не найдены в базе данных.")
     else:
+        for t in all_topics:
+            row_cols = st.columns([6, 1])
+            with row_cols[0]:
+                st.markdown(
+                    f"**{t['display_name']}** ({t['name']}) — приоритет {t['priority']} "
+                    f"— {'✅' if t['active'] else '❌'} "
+                    f"— канал: {t['channel_id'] or '—'}"
+                )
+            with row_cols[1]:
+                if st.button("✏️ Edit", key=f"edit_{t['id']}"):
+                    st.session_state["edit_topic_id"] = t["id"]
+                    st.session_state["edit_topic_data"] = {
+                        "name": t["name"],
+                        "display_name": t["display_name"],
+                        "channel_id": t["channel_id"] or "",
+                        "priority": t["priority"],
+                        "keywords": t["keywords"] or "",
+                        "active": t["active"],
+                    }
+                    st.rerun()
+
+        st.divider()
         topics_for_table = [
             {
                 "ID": t["id"],
@@ -167,7 +263,6 @@ with tab_topics:
                 "Ключевые слова": t["keywords"] or "—",
                 "Приоритет": t["priority"],
                 "Активна": "✅" if t["active"] else "❌",
-                "Style ID": t["style_id"] if t["style_id"] else "—",
             }
             for t in all_topics
         ]

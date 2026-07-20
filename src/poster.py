@@ -171,10 +171,11 @@ def publish_article(article: dict) -> bool:
 
     any_ok = False
     for ch in channels:
+        target = ch or TG_CHANNEL_ID
         if image_url:
-            ok = _send_photo(photo_url=image_url, caption=post_text, channel_id=ch)
+            ok = _send_photo(photo_url=image_url, caption=post_text, channel_id=target)
         else:
-            ok = _send_text(text=post_text, channel_id=ch)
+            ok = _send_text(text=post_text, channel_id=target)
         if ok:
             any_ok = True
 

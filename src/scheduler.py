@@ -6,6 +6,7 @@ from loguru import logger
 from src.deduper import mark_duplicates
 from src.fetcher import fetch_and_save
 from src.poster import publish_approved
+from src.post_generator import generate_posts_batch
 
 scheduler = BackgroundScheduler()
 
@@ -35,6 +36,15 @@ def _publish_job() -> None:
         logger.error("Scheduler: publish_approved failed: {e}", e=e)
 
 
+def _generate_job() -> None:
+    """Generate posts for new non-duplicate articles."""
+    try:
+        logger.info("Scheduler: starting post generation job")
+        generate_posts_batch()
+    except Exception as e:
+        logger.error("Scheduler: generate_posts_batch failed: {e}", e=e)
+
+
 def start() -> None:
     """Add all scheduled jobs and start the background scheduler."""
     scheduler.add_job(
@@ -48,6 +58,12 @@ def start() -> None:
         "interval",
         minutes=5,
         id="publish_approved",
+    )
+    scheduler.add_job(
+        _generate_job,
+        "interval",
+        minutes=3,
+        id="generate_posts",
     )
     scheduler.start()
     logger.info("Scheduler started")

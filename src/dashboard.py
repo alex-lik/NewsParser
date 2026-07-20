@@ -19,6 +19,7 @@ from src.db import (
 from src.fetcher import fetch_and_save
 from src.deduper import mark_duplicates
 from src import style_manager
+from src.analytics import get_basic_stats, get_posts_by_topic, get_top_sources, get_daily_activity
 
 SOURCE_COLORS = {
     "BBC Ukrainian": "#E3F2FD",
@@ -86,7 +87,7 @@ st.set_page_config(page_title="News Aggregator — Модерация", layout="
 
 st.title("📰 News Aggregator — Модерация")
 
-tab_moderation, tab_topics, tab_styles, tab_clusters, tab_sources = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры", "Источники"])
+tab_moderation, tab_topics, tab_styles, tab_clusters, tab_sources, tab_analytics, tab_modstats = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры", "Источники", "Аналитика", "Статистика модерации"])
 
 # ── Модерация tab ──────────────────────────────────────────────────────────────
 with tab_moderation:
@@ -494,6 +495,87 @@ with tab_sources:
                 st.rerun()
             else:
                 st.warning(f"Сохранено с {errors} ошибками.")
+
+# ── Аналитика tab ──────────────────────────────────────────────────────────────
+with tab_analytics:
+    st.subheader("Аналитика")
+    days = st.slider("Период (дней)", min_value=3, max_value=30, value=7)
+    col1, col2, col3, col4 = st.columns(4)
+    try:
+        stats = get_basic_stats(days)
+        col1.metric("Всего статей", stats.get("total_articles", 0))
+        col2.metric("Опубликовано", stats.get("published", 0))
+        col3.metric("Дубликаты", stats.get("duplicates", 0))
+        col4.metric("Ожидают", stats.get("pending", 0))
+    except Exception as e:
+        st.error(f"Ошибка загрузки статистики: {e}")
+
+    st.subheader("По темам")
+    try:
+        topics = get_posts_by_topic(days)
+        if topics:
+            st.dataframe(topics, use_container_width=True)
+        else:
+            st.info("Нет данных по темам за выбранный период.")
+    except Exception as e:
+        st.error(f"Ошибка загрузки тем: {e}")
+
+    st.subheader("Топ источников")
+    try:
+        sources = get_top_sources(days)
+        if sources:
+            st.dataframe(sources, use_container_width=True)
+        else:
+            st.info("Нет данных по источникам.")
+    except Exception as e:
+        st.error(f"Ошибка загрузки источников: {e}")
+
+    st.subheader("Активность по дням")
+    try:
+        daily = get_daily_activity(days)
+        if daily:
+            st.bar_chart(
+                data={d["date"]: d["count"] for d in daily},
+                use_container_width=True,
+            )
+        else:
+            st.info("Нет данных по дням.")
+    except Exception as e:
+        st.error(f"Ошибка загрузки активности: {e}")
+
+# ── Статистика модерации tab ──────────────────────────────────────────────────
+with tab_modstats:
+    st.subheader("Статистика модерации")
+    mdays = st.slider("Период (дней)", min_value=3, max_value=30, value=7, key="modstats_days")
+    try:
+        stats = get_basic_stats(mdays)
+        total = stats.get("total_articles", 1)
+        published = stats.get("published", 0)
+        approval_rate = round(published / total * 100, 1) if total else 0
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Всего статей", total)
+        col2.metric("Опубликовано", published)
+        col3.metric("Процент одобрения", f"{approval_rate}%")
+    except Exception as e:
+        st.error(f"Ошибка: {e}")
+
+    try:
+        with get_conn() as conn:
+            pending = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM articles WHERE approval_status = 'pending'"
+            ).fetchone()["cnt"]
+            auto = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM articles WHERE approval_status = 'auto'"
+            ).fetchone()["cnt"]
+            rejected = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM articles WHERE approval_status = 'rejected'"
+            ).fetchone()["cnt"]
+        col1, col2, col3 = st.columns(3)
+        col1.metric("На модерации", pending)
+        col2.metric("Авто-одобрено", auto)
+        col3.metric("Отклонено", rejected)
+    except Exception as e:
+        st.error(f"Ошибка статусов: {e}")
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:

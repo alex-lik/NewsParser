@@ -167,6 +167,15 @@ def publish_article(article: dict) -> bool:
     image_url = article.get("image_url")
     article_id = article["id"]
 
+    # Only publish canonical articles from event clusters
+    cluster_id = article.get("event_cluster_id")
+    if cluster_id and not article.get("is_canonical"):
+        logger.info(
+            "Skipping article {} — non-canonical in cluster {}",
+            article_id, cluster_id,
+        )
+        return False
+
     channels = _resolve_channel_ids(article_id)
 
     any_ok = False

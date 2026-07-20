@@ -6,4 +6,5 @@ icecream
 python-dotenv
 pyyaml
 telethon
+rapidfuzz
 streamlit

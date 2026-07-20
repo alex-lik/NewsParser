@@ -61,7 +61,7 @@ _Источник: TelegramNewsChannel.md, раздел «Фаза 1: MVP» + г
   - `insert_article()` — INSERT OR IGNORE
   - `get_articles_for_review()` — новые статьи
   - `mark_as_duplicate()` / `approve_article()` / `mark_posted()`
-- [ ] **1.3** `src/fetcher.py` — RSS-парсер:
+- [x] **1.3** `src/fetcher.py` — RSS-парсер (feedparser + trafilatura, проверено 69 статей)
   - feedparser разбор RSS
   - trafilatura.fetch_url + extract для полного текста
   - Проверка существования по URL (пропуск дублей)

@@ -8,3 +8,5 @@ pyyaml
 telethon
 rapidfuzz
 streamlit
+beautifulsoup4
+lxml

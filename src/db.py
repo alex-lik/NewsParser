@@ -41,14 +41,15 @@ def insert_article(
     content_clean: str | None,
     published_at: str | None,
     language: str = "ru",
+    image_url: str | None = None,
 ) -> int | None:
     with get_conn() as conn:
         cur = conn.execute(
-            """INSERT INTO articles (source_id, url, title, content_clean, published_at, language)
-               VALUES (%s, %s, %s, %s, %s, %s)
+            """INSERT INTO articles (source_id, url, title, content_clean, published_at, language, image_url)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT (url) DO NOTHING
                RETURNING id""",
-            (source_id, url, title, content_clean, published_at, language),
+            (source_id, url, title, content_clean, published_at, language, image_url),
         )
         row = cur.fetchone()
         return row["id"] if row else None

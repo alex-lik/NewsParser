@@ -69,10 +69,43 @@ def post_to_telegram(text: str) -> bool:
         return False
 
 
+def post_photo_to_telegram(photo_url: str, caption: str) -> bool:
+    """Send a photo message to the Telegram channel. Returns True on success."""
+    if not TG_BOT_TOKEN or not TG_CHANNEL_ID:
+        logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
+        return False
+
+    try:
+        resp = httpx.post(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+            json={
+                "chat_id": TG_CHANNEL_ID,
+                "photo": photo_url,
+                "caption": caption,
+                "parse_mode": "HTML",
+            },
+            timeout=30,
+        )
+        data = resp.json()
+        if data.get("ok"):
+            return True
+        logger.error("TG sendPhoto error: {e}", e=data)
+        return False
+    except Exception as e:
+        logger.error("TG sendPhoto failed: {e}", e=e)
+        return False
+
+
 def publish_article(article: dict) -> bool:
     """Send article to Telegram and mark as posted. Returns success bool."""
     post_text = article.get("generated_post_text") or format_post(article)
-    ok = post_to_telegram(post_text)
+    image_url = article.get("image_url")
+
+    if image_url:
+        ok = post_photo_to_telegram(photo_url=image_url, caption=post_text)
+    else:
+        ok = post_to_telegram(post_text)
+
     if ok:
         db.approve_article(article["id"])
         logger.info("Published article {id}: {title}", id=article["id"], title=article.get("title", "")[:60])

@@ -5,6 +5,7 @@ from loguru import logger
 from trafilatura import extract, fetch_url
 
 from src import db
+from src.media import extract_images_from_rss, get_main_image
 
 
 def _feed_summary(entry: dict) -> str | None:
@@ -67,6 +68,16 @@ def fetch_and_save() -> None:
             if not content_clean:
                 content_clean = _feed_summary(entry)
 
+            image_url = None
+            rss_images = extract_images_from_rss(entry)
+            if rss_images:
+                image_url = rss_images[0]
+            else:
+                try:
+                    image_url = get_main_image(url)
+                except Exception as e:
+                    logger.warning("Image extraction failed for {url}: {e}", url=url, e=e)
+
             article_id = db.insert_article(
                 source_id=source_id,
                 url=url,
@@ -74,6 +85,7 @@ def fetch_and_save() -> None:
                 content_clean=content_clean,
                 published_at=published_at,
                 language=lang,
+                image_url=image_url,
             )
 
             if article_id is not None:

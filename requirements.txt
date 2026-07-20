@@ -4,3 +4,4 @@ loguru
 icecream
 python-dotenv
 pyyaml
+telethon

@@ -30,6 +30,5 @@ def parse_feed(feed):
             "fulltext": entry.get('fulltext'),
             "content": entry.get('content'),
         }
-        print(f"Title: {entry_data['fulltext']}")
         data.append(entry_data)
     return data

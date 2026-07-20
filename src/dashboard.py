@@ -16,6 +16,7 @@ from src.db import (
 )
 from src.fetcher import fetch_and_save
 from src.deduper import mark_duplicates
+from src import style_manager
 
 SOURCE_COLORS = {
     "BBC Ukrainian": "#E3F2FD",
@@ -83,7 +84,7 @@ st.set_page_config(page_title="News Aggregator — Модерация", layout="
 
 st.title("📰 News Aggregator — Модерация")
 
-tab_moderation, tab_topics = st.tabs(["Модерация", "Темы и каналы"])
+tab_moderation, tab_topics, tab_styles = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов"])
 
 # ── Модерация tab ──────────────────────────────────────────────────────────────
 with tab_moderation:
@@ -267,6 +268,83 @@ with tab_topics:
             for t in all_topics
         ]
         st.dataframe(topics_for_table, use_container_width=True)
+
+# ── Стили шаблонов tab ────────────────────────────────────────────────────────
+with tab_styles:
+    st.subheader("Создать новый стиль")
+
+    with st.form("new_style_form", clear_on_submit=True):
+        c1, c2 = st.columns(2)
+        with c1:
+            new_name = st.text_input("Название (код)", key="new_style_name")
+        with c2:
+            new_display_name = st.text_input("Отображаемое имя", key="new_style_display_name")
+        new_prompt_template = st.text_area("Шаблон промпта", key="new_style_prompt")
+        c3, c4 = st.columns(2)
+        with c3:
+            new_temperature = st.slider("Temperature", 0.0, 1.0, 0.3, 0.1, key="new_style_temp")
+        with c4:
+            new_max_tokens = st.number_input("Max tokens", 100, 4000, 1100, key="new_style_max_tokens")
+        new_editorial_rules = st.text_area("Правила редактирования", key="new_style_rules")
+        new_description = st.text_input("Описание", key="new_style_desc")
+
+        if st.form_submit_button("Добавить", use_container_width=True):
+            if not new_name or not new_display_name:
+                st.error("Название и отображаемое имя обязательны.")
+            else:
+                style_manager.create_style(
+                    name=new_name,
+                    display_name=new_display_name,
+                    prompt_template=new_prompt_template,
+                    temperature=new_temperature,
+                    max_tokens=new_max_tokens,
+                    editorial_rules=new_editorial_rules,
+                    description=new_description,
+                )
+                st.success(f"Стиль «{new_display_name}» создан.")
+                st.rerun()
+
+    st.divider()
+    st.subheader("Все стили")
+
+    all_styles = style_manager.get_all_styles()
+
+    if not all_styles:
+        st.info("Стили не найдены.")
+    else:
+        if "open_style_expander" not in st.session_state:
+            st.session_state["open_style_expander"] = None
+
+        for s in all_styles:
+            is_open = st.session_state["open_style_expander"] == s["id"]
+            with st.expander(f"{s['display_name']} (v{s.get('version', '?')})", expanded=is_open):
+                f1, f2 = st.columns(2)
+                with f1:
+                    s_name = st.text_input("Название (код)", value=s["name"], key=f"s_name_{s['id']}")
+                with f2:
+                    s_display_name = st.text_input("Отображаемое имя", value=s["display_name"], key=f"s_disp_{s['id']}")
+                s_prompt = st.text_area("Шаблон промпта", value=s["prompt_template"] or "", key=f"s_prompt_{s['id']}")
+                t1, t2 = st.columns(2)
+                with t1:
+                    s_temp = st.slider("Temperature", 0.0, 1.0, float(s["temperature"] or 0.3), 0.1, key=f"s_temp_{s['id']}")
+                with t2:
+                    s_max = st.number_input("Max tokens", 100, 4000, int(s["max_tokens"] or 1100), key=f"s_max_{s['id']}")
+                s_rules = st.text_area("Правила редактирования", value=s["editorial_rules"] or "", key=f"s_rules_{s['id']}")
+                s_desc = st.text_input("Описание", value=s["description"] or "", key=f"s_desc_{s['id']}")
+
+                if st.button("Сохранить", key=f"s_save_{s['id']}", use_container_width=True):
+                    style_manager.update_style(
+                        s["id"],
+                        name=s_name,
+                        display_name=s_display_name,
+                        prompt_template=s_prompt,
+                        temperature=s_temp,
+                        max_tokens=s_max,
+                        editorial_rules=s_rules,
+                        description=s_desc,
+                    )
+                    st.success(f"Стиль «{s_display_name}» обновлён.")
+                    st.rerun()
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:

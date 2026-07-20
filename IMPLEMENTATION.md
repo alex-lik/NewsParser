@@ -80,6 +80,11 @@ _Источник: TelegramNewsChannel.md, раздел «Фаза 1: MVP» + г
   - `post_article(article)` — отправка через Bot API
 - [x] **1.7** `src/main.py` — точка входа (fetch→dedup→publish):
   - `fetch_and_save()` + `mark_duplicates()` + `post_approved()`
+- [x] **1.7+** docker compose build + test:
+  - Исправлены импорты в main.py (sys.path.append) — работает и `python src/main.py`, и `python -m src.main`
+  - Импорты в dashboard.py исправлены (убран хардкод /app)
+  - Добавлен порт 8501 для Streamlit в docker-compose.yml
+  - Добавлен `run.sh` (fetch/dashboard/rebuild/psql)
 - [ ] **1.8** Запуск и тест:
   ```bash
   docker compose run --rm app python src/main.py
@@ -352,7 +357,7 @@ _Источник: TelegramNewsChannel.md, разделы «3-этапный п�
 | Раздел | Всего | Сделано | Осталось |
 |--------|-------|---------|----------|
 | Фаза 0: Инфраструктура | 8 | 0 | 8 |
-| Фаза 1: MVP | 8 | 0 | 8 |
+| Фаза 1: MVP | 8 | 1 | 7 |
 | Фаза 1+: Улучшения | 3 | 0 | 3 |
 | Фаза 2: Embeddings+LLM | 6 | 0 | 6 |
 | Фаза 3: Автоматизация | 4 | 0 | 4 |

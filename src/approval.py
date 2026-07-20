@@ -28,6 +28,20 @@ def queue_for_approval(article_id: int) -> bool:
             article_id,
             deadline.isoformat(),
         )
+        try:
+            from src.admin_bot import notify_admin_sync
+
+            with db.get_conn() as conn:
+                row = conn.execute(
+                    "SELECT title, generated_post_text FROM articles WHERE id = %s",
+                    (article_id,),
+                ).fetchone()
+            if row:
+                title = row.get("title") or "Без заголовка"
+                post_preview = (row.get("generated_post_text") or "")[:500]
+                notify_admin_sync(article_id, title, post_preview)
+        except Exception as exc:
+            logger.error("Failed to notify admin for article {}: {}", article_id, exc)
         return True
     except Exception as exc:
         logger.error("Failed to queue article {} for approval: {}", article_id, exc)

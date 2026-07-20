@@ -1,5 +1,6 @@
 """Admin Telegram bot for NewsParser — monitoring and mode control."""
 
+import asyncio
 import os
 import sys
 
@@ -19,6 +20,7 @@ from src.db import get_conn, set_approval_status, save_generated_post
 from src.approval import get_pending_approval
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHAT_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 
 # --- current mode state ---------------------------------------------------
 _current_mode: str = "semi"  # "semi" | "auto"
@@ -210,6 +212,39 @@ async def cancel_edit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
     context.user_data.pop("editing_article_id", None)
     await update.message.reply_text("Редактирование отменено.")
     return ConversationHandler.END
+
+
+async def notify_admin(article_id: int, title: str, post_preview: str) -> None:
+    """Send admin notification about a new approval queue item."""
+    try:
+        text = (
+            f"📰 Новая статья на модерацию\n\n"
+            f"ID: {article_id}\n"
+            f"Заголовок: {title}\n\n"
+            f"Превью:\n{post_preview[:500]}"
+        )
+        bot = Application.builder().token(BOT_TOKEN).build().bot
+        await bot.send_message(chat_id=CHAT_ID, text=text)
+        logger.info("Admin notification sent for article {}", article_id)
+    except Exception as exc:
+        logger.error("Failed to notify admin for article {}: {}", article_id, exc)
+
+
+def notify_admin_sync(article_id: int, title: str, post_preview: str) -> None:
+    """Synchronous wrapper for notify_admin."""
+    try:
+        app = Application.builder().token(BOT_TOKEN).build()
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(app.initialize())
+            loop.run_until_complete(
+                notify_admin(article_id, title, post_preview)
+            )
+        finally:
+            loop.run_until_complete(app.shutdown())
+            loop.close()
+    except Exception as exc:
+        logger.error("Failed to notify admin (sync) for article {}: {}", article_id, exc)
 
 
 # ---------------------------------------------------------------------------

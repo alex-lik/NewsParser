@@ -42,17 +42,41 @@ def format_post(article: dict) -> str:
     return "\n\n".join(line for line in lines if line is not None)
 
 
-def post_to_telegram(text: str) -> bool:
-    """Send a text message to the Telegram channel. Returns True on success."""
-    if not TG_BOT_TOKEN or not TG_CHANNEL_ID:
-        logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
+def get_article_topics(article_id: int) -> list[dict]:
+    """Return topics assigned to an article (via article_topics JOIN topics)."""
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            """SELECT t.id, t.name, t.display_name, t.channel_id, t.priority
+               FROM article_topics at
+               JOIN topics t ON at.topic_id = t.id
+               WHERE at.article_id = %s
+               ORDER BY t.priority""",
+            (article_id,),
+        ).fetchall()
+    return list(rows)
+
+
+def get_topic_channel_id(topic_id: int) -> str | None:
+    """Return the channel_id for a given topic, or None if not set."""
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT channel_id FROM topics WHERE id = %s",
+            (topic_id,),
+        ).fetchone()
+    return row["channel_id"] if row else None
+
+
+def _send_text(text: str, channel_id: str) -> bool:
+    """Send a text message to a specific Telegram channel. Returns True on success."""
+    if not TG_BOT_TOKEN or not channel_id:
+        logger.warning("TELEGRAM_BOT_TOKEN or channel_id not set, skipping")
         return False
 
     try:
         resp = httpx.post(
             f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
             json={
-                "chat_id": TG_CHANNEL_ID,
+                "chat_id": channel_id,
                 "text": text,
                 "parse_mode": "HTML",
                 "disable_web_page_preview": False,
@@ -62,24 +86,24 @@ def post_to_telegram(text: str) -> bool:
         data = resp.json()
         if data.get("ok"):
             return True
-        logger.error("TG API error: {e}", e=data)
+        logger.error("TG API error for {ch}: {e}", ch=channel_id, e=data)
         return False
     except Exception as e:
-        logger.error("TG publish failed: {e}", e=e)
+        logger.error("TG publish to {ch} failed: {e}", ch=channel_id, e=e)
         return False
 
 
-def post_photo_to_telegram(photo_url: str, caption: str) -> bool:
-    """Send a photo message to the Telegram channel. Returns True on success."""
-    if not TG_BOT_TOKEN or not TG_CHANNEL_ID:
-        logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
+def _send_photo(photo_url: str, caption: str, channel_id: str) -> bool:
+    """Send a photo message to a specific Telegram channel. Returns True on success."""
+    if not TG_BOT_TOKEN or not channel_id:
+        logger.warning("TELEGRAM_BOT_TOKEN or channel_id not set, skipping")
         return False
 
     try:
         resp = httpx.post(
             f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
             json={
-                "chat_id": TG_CHANNEL_ID,
+                "chat_id": channel_id,
                 "photo": photo_url,
                 "caption": caption,
                 "parse_mode": "HTML",
@@ -89,29 +113,77 @@ def post_photo_to_telegram(photo_url: str, caption: str) -> bool:
         data = resp.json()
         if data.get("ok"):
             return True
-        logger.error("TG sendPhoto error: {e}", e=data)
+        logger.error("TG sendPhoto error for {ch}: {e}", ch=channel_id, e=data)
         return False
     except Exception as e:
-        logger.error("TG sendPhoto failed: {e}", e=e)
+        logger.error("TG sendPhoto to {ch} failed: {e}", ch=channel_id, e=e)
         return False
+
+
+def post_to_telegram(text: str, channel_id: str | None = None) -> bool:
+    """Send a text message to the Telegram channel. Returns True on success."""
+    target = channel_id or TG_CHANNEL_ID
+    if not TG_BOT_TOKEN or not target:
+        logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
+        return False
+    return _send_text(text, target)
+
+
+def post_photo_to_telegram(photo_url: str, caption: str, channel_id: str | None = None) -> bool:
+    """Send a photo message to the Telegram channel. Returns True on success."""
+    target = channel_id or TG_CHANNEL_ID
+    if not TG_BOT_TOKEN or not target:
+        logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
+        return False
+    return _send_photo(photo_url, caption, target)
+
+
+def _resolve_channel_ids(article_id: int) -> list[str | None]:
+    """Determine which channel(s) an article should be posted to.
+
+    Returns a list of channel_ids from the article's topics.
+    Filters out topics with null channel_id.
+    If no topics or all channel_ids are null, returns [None] (default channel).
+    """
+    topics = get_article_topics(article_id)
+    channels: list[str | None] = []
+    for t in topics:
+        ch = t.get("channel_id")
+        if ch:
+            channels.append(ch)
+    if not channels:
+        channels.append(None)
+    return channels
 
 
 def publish_article(article: dict) -> bool:
-    """Send article to Telegram and mark as posted. Returns success bool."""
+    """Send article to Telegram channel(s) based on topic routing, then mark posted.
+
+    For each topic with a non-null channel_id, sends to that channel.
+    If no topics or all channel_ids are null, falls back to TG_CHANNEL_ID.
+    Returns True if at least one send succeeded.
+    """
     post_text = article.get("generated_post_text") or format_post(article)
     image_url = article.get("image_url")
+    article_id = article["id"]
 
-    if image_url:
-        ok = post_photo_to_telegram(photo_url=image_url, caption=post_text)
-    else:
-        ok = post_to_telegram(post_text)
+    channels = _resolve_channel_ids(article_id)
 
-    if ok:
-        db.approve_article(article["id"])
-        logger.info("Published article {id}: {title}", id=article["id"], title=article.get("title", "")[:60])
+    any_ok = False
+    for ch in channels:
+        if image_url:
+            ok = _send_photo(photo_url=image_url, caption=post_text, channel_id=ch)
+        else:
+            ok = _send_text(text=post_text, channel_id=ch)
+        if ok:
+            any_ok = True
+
+    if any_ok:
+        db.approve_article(article_id)
+        logger.info("Published article {id}: {title}", id=article_id, title=article.get("title", "")[:60])
     else:
-        logger.warning("Failed to publish article {id}", id=article["id"])
-    return ok
+        logger.warning("Failed to publish article {id}", id=article_id)
+    return any_ok
 
 
 def publish_approved(batch_size: int = 10) -> dict:

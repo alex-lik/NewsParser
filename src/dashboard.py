@@ -1,6 +1,8 @@
 """Streamlit moderation dashboard for NewsParser."""
 
 import hashlib
+import hmac
+import html
 import json
 import os
 import sys
@@ -27,13 +29,18 @@ from src.db import save_generated_post
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 AUTH_USERNAME = os.environ.get("AUTH_USERNAME", "")
-_auth_pass = os.environ.get("AUTH_PASSWORD", "")
-AUTH_PASSWORD_HASH = hashlib.sha256(_auth_pass.encode()).hexdigest() if _auth_pass else ""
+
+
+def _get_password_hash() -> str:
+    """Recompute hash each call so env changes in runtime are picked up."""
+    pw = os.environ.get("AUTH_PASSWORD", "")
+    return hashlib.sha256(pw.encode()).hexdigest() if pw else ""
 
 
 def _check_password() -> bool:
     """Check if the user is authenticated via session state."""
-    if not AUTH_USERNAME or not AUTH_PASSWORD_HASH:
+    pw_hash = _get_password_hash()
+    if not AUTH_USERNAME or not pw_hash:
         st.error("❌ Авторизация не настроена. Добавьте AUTH_USERNAME и AUTH_PASSWORD в .env")
         return False
 
@@ -54,8 +61,12 @@ def _check_password() -> bool:
         submitted = st.form_submit_button("Войти", type="primary", use_container_width=True)
 
         if submitted:
-            if username == AUTH_USERNAME and \
-               hashlib.sha256(password.encode()).hexdigest() == AUTH_PASSWORD_HASH:
+            user_ok = hmac.compare_digest(username.encode(), AUTH_USERNAME.encode())
+            pass_ok = hmac.compare_digest(
+                hashlib.sha256(password.encode()).hexdigest().encode(),
+                pw_hash.encode(),
+            )
+            if user_ok and pass_ok:
                 st.session_state["authenticated"] = True
                 st.rerun()
             else:
@@ -81,14 +92,15 @@ DEFAULT_SOURCE_COLOR = "#F5F5F5"
 
 def _source_badge_html(name: str) -> str:
     color = SOURCE_COLORS.get(name, DEFAULT_SOURCE_COLOR)
-    # Use the background color as is; text color is handled by custom CSS
+    # HTML-escape the name to prevent XSS if DB ever contains malicious data
+    safe_name = html.escape(name)
     return (
         f'<span class="article-source-badge" style="background-color:{color};'
         f'color:#000000;'
         f'padding:2px 8px;border-radius:4px;'
         f'font-size:0.85em;font-weight:600;'
         f'display:inline-block;margin-right:4px;">'
-        f"{name}</span>"
+        f"{safe_name}</span>"
     )
 
 
@@ -174,13 +186,19 @@ with tab_moderation:
     with col_scrape:
         if st.button("🔄 Спарсить новые новости", use_container_width=True):
             with st.spinner("Загрузка новостей..."):
-                fetch_and_save()
-                mark_duplicates()
+                try:
+                    fetch_and_save()
+                    mark_duplicates()
+                except Exception as e:
+                    st.error(f"❌ Ошибка при парсинге: {e}")
             st.rerun()
     with col_dedup:
         if st.button("🔍 Проверить дубликаты", use_container_width=True):
             with st.spinner("Проверка дубликатов..."):
-                mark_duplicates()
+                try:
+                    mark_duplicates()
+                except Exception as e:
+                    st.error(f"❌ Ошибка дедупликации: {e}")
             st.rerun()
 
     st.divider()
@@ -240,11 +258,12 @@ with tab_moderation:
                         post_text = _generate_post(art)
                         if post_text:
                             save_generated_post(art["id"], post_text)
-                            # re-fetch with post_text for publishing
-                            art["generated_post_text"] = post_text
-                            ok = _publish_article(art)
+                            # psycopg Row is read-only — materialize as dict
+                            art_dict = dict(art)
+                            art_dict["generated_post_text"] = post_text
+                            ok = _publish_article(art_dict)
                             if ok:
-                                st.success(f"✅ Статья опубликована в канале")
+                                st.success("✅ Статья опубликована в канале")
                             else:
                                 st.warning("⚠️ Пост сгенерирован, но публикация не удалась")
                         else:
@@ -665,6 +684,11 @@ with tab_modstats:
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 with st.sidebar:
+    st.subheader(f"👤 {AUTH_USERNAME}")
+    if st.button("🚪 Выйти", use_container_width=True):
+        st.session_state.pop("authenticated", None)
+        st.rerun()
+    st.divider()
     st.subheader("Статистика")
     with get_conn() as conn:
         row = conn.execute(

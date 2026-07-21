@@ -179,7 +179,8 @@ def publish_article(article: dict) -> bool:
 
     channels = _resolve_channel_ids(article_id)
 
-    any_ok = False
+    successes: list[str] = []
+    failures: list[str] = []
     for ch in channels:
         target = ch or TG_CHANNEL_ID
         if image_url:
@@ -187,15 +188,22 @@ def publish_article(article: dict) -> bool:
         else:
             ok = _send_text(text=post_text, channel_id=target)
         if ok:
-            any_ok = True
+            successes.append(target)
+        else:
+            failures.append(target)
 
-    if any_ok:
+    if failures:
+        logger.error(
+            "Partial publish for article {id}: succeeded={ok} failed={fail}",
+            id=article_id, ok=successes, fail=failures,
+        )
+    if successes:
         db.approve_article(article_id)
         logger.info("Published article {id}: {title}", id=article_id, title=article.get("title", "")[:60])
-    else:
-        logger.warning("Failed to publish article {id}", id=article_id)
-        send_alert(f"Failed to publish article {article_id}", level="warning")
-    return any_ok
+        return True
+    logger.warning("Failed to publish article {id}", id=article_id)
+    send_alert(f"Failed to publish article {article_id}", level="warning")
+    return False
 
 
 def publish_approved(batch_size: int = 10) -> dict:

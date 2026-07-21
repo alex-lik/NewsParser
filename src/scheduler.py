@@ -13,7 +13,7 @@ scheduler = BackgroundScheduler()
 
 
 def _fetch_job() -> None:
-    """Fetch new articles, then run deduplication."""
+    """Fetch new articles, then run deduplication, clustering, and breaking-news detection."""
     try:
         logger.info("Scheduler: starting fetch job")
         fetch_and_save()
@@ -26,6 +26,24 @@ def _fetch_job() -> None:
         mark_duplicates()
     except Exception as e:
         logger.error("Scheduler: mark_duplicates failed: {e}", e=e)
+
+    try:
+        logger.info("Scheduler: generating cluster digests (one-post-per-event)")
+        from src.cluster_digest import process_cluster_digests
+        digest_stats = process_cluster_digests()
+        if digest_stats["digested"] > 0:
+            logger.info("Scheduler: cluster digests: {}", digest_stats)
+    except Exception as e:
+        logger.error("Scheduler: cluster_digest failed: {e}", e=e)
+
+    try:
+        logger.info("Scheduler: detecting breaking news")
+        from src.breaking_news import detect_breaking_news
+        breaking_stats = detect_breaking_news()
+        if breaking_stats["flagged"] > 0:
+            logger.warning("Scheduler: breaking news detected: {}", breaking_stats)
+    except Exception as e:
+        logger.error("Scheduler: breaking_news detection failed: {e}", e=e)
 
 
 def _publish_job() -> None:
@@ -56,6 +74,22 @@ def _approval_job() -> None:
         logger.error("Scheduler: process_auto_approve failed: {e}", e=e)
 
 
+def _engagement_job() -> None:
+    """Collect engagement metrics and adjust source trust scores."""
+    try:
+        logger.info("Scheduler: collecting engagement metrics")
+        from src.engagement import collect_metrics, adjust_source_trust
+        metrics_stats = collect_metrics()
+        if metrics_stats["collected"] > 0:
+            logger.info("Scheduler: engagement metrics: {}", metrics_stats)
+
+        trust_stats = adjust_source_trust()
+        if trust_stats["sources_adjusted"] > 0:
+            logger.info("Scheduler: trust adjustments: {}", trust_stats)
+    except Exception as e:
+        logger.error("Scheduler: engagement job failed: {e}", e=e)
+
+
 def start() -> None:
     """Add all scheduled jobs and start the background scheduler."""
     scheduler.add_job(
@@ -82,8 +116,15 @@ def start() -> None:
         minutes=2,
         id="auto_approval",
     )
+    # Engagement feedback loop — run every 30 minutes
+    scheduler.add_job(
+        _engagement_job,
+        "interval",
+        minutes=30,
+        id="engagement_metrics",
+    )
     scheduler.start()
-    logger.info("Scheduler started")
+    logger.info("Scheduler started (5 jobs: fetch, publish, generate, approval, engagement)")
 
 
 def shutdown() -> None:

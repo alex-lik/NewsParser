@@ -34,12 +34,58 @@ def main() -> int:
     parser.add_argument(
         "--oneshot", action="store_true", help="Run pipeline once and exit (no scheduler)"
     )
+    parser.add_argument(
+        "--digest", action="store_true", help="Run cluster digest (one-post-per-event) and exit"
+    )
+    parser.add_argument(
+        "--breaking", action="store_true", help="Run breaking news detection and exit"
+    )
+    parser.add_argument(
+        "--engagement", action="store_true", help="Collect engagement metrics + adjust trust and exit"
+    )
     args = parser.parse_args()
 
     # --pipeline is an alias for --oneshot --publish
     if args.pipeline:
         args.oneshot = True
         args.publish = True
+
+    # --digest: run cluster digests only
+    if args.digest:
+        from src.cluster_digest import process_cluster_digests
+        logger.info("=== Running cluster digest (one-post-per-event) ===")
+        stats = process_cluster_digests()
+        print(f"\n--- Cluster Digest ---")
+        print(f"Clusters found:   {stats['found']}")
+        print(f"Digests created:  {stats['digested']}")
+        print(f"Skipped:          {stats['skipped']}")
+        print(f"Failed:           {stats['failed']}")
+        return 0
+
+    # --breaking: run breaking news detection only
+    if args.breaking:
+        from src.breaking_news import detect_breaking_news
+        logger.info("=== Running breaking news detection ===")
+        stats = detect_breaking_news()
+        print(f"\n--- Breaking News ---")
+        print(f"Clusters checked:   {stats['checked']}")
+        print(f"Newly flagged:      {stats['flagged']}")
+        print(f"Already flagged:    {stats['already_flagged']}")
+        return 0
+
+    # --engagement: collect metrics + adjust trust
+    if args.engagement:
+        from src.engagement import collect_metrics, adjust_source_trust
+        logger.info("=== Running engagement feedback loop ===")
+        m_stats = collect_metrics()
+        t_stats = adjust_source_trust()
+        print(f"\n--- Engagement ---")
+        print(f"Articles found:    {m_stats['found']}")
+        print(f"Metrics collected: {m_stats['collected']}")
+        print(f"Sources adjusted:  {t_stats['sources_adjusted']}")
+        print(f"  Boosted:         {t_stats['boosted']}")
+        print(f"  Penalized:       {t_stats['penalized']}")
+        return 0
 
     def _shutdown(signum, frame):
         logger.info("Received signal {signum}, shutting down...", signum=signum)

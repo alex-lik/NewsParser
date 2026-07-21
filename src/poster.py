@@ -67,11 +67,14 @@ def get_topic_channel_id(topic_id: int) -> str | None:
     return row["channel_id"] if row else None
 
 
-def _send_text(text: str, channel_id: str) -> bool:
-    """Send a text message to a specific Telegram channel. Returns True on success."""
+def _send_text(text: str, channel_id: str) -> dict:
+    """Send a text message to a specific Telegram channel.
+
+    Returns dict: {ok: bool, message_id: int|None, error: str|None}
+    """
     if not TG_BOT_TOKEN or not channel_id:
         logger.warning("TELEGRAM_BOT_TOKEN or channel_id not set, skipping")
-        return False
+        return {"ok": False, "message_id": None, "error": "missing config"}
 
     try:
         resp = httpx.post(
@@ -86,19 +89,23 @@ def _send_text(text: str, channel_id: str) -> bool:
         )
         data = resp.json()
         if data.get("ok"):
-            return True
+            msg_id = data.get("result", {}).get("message_id")
+            return {"ok": True, "message_id": msg_id, "error": None}
         logger.error("TG API error for {ch}: {e}", ch=channel_id, e=data)
-        return False
+        return {"ok": False, "message_id": None, "error": str(data)}
     except Exception as e:
         logger.error("TG publish to {ch} failed: {e}", ch=channel_id, e=e)
-        return False
+        return {"ok": False, "message_id": None, "error": str(e)}
 
 
-def _send_photo(photo_url: str, caption: str, channel_id: str) -> bool:
-    """Send a photo message to a specific Telegram channel. Returns True on success."""
+def _send_photo(photo_url: str, caption: str, channel_id: str) -> dict:
+    """Send a photo message to a specific Telegram channel.
+
+    Returns dict: {ok: bool, message_id: int|None, error: str|None}
+    """
     if not TG_BOT_TOKEN or not channel_id:
         logger.warning("TELEGRAM_BOT_TOKEN or channel_id not set, skipping")
-        return False
+        return {"ok": False, "message_id": None, "error": "missing config"}
 
     try:
         resp = httpx.post(
@@ -113,12 +120,13 @@ def _send_photo(photo_url: str, caption: str, channel_id: str) -> bool:
         )
         data = resp.json()
         if data.get("ok"):
-            return True
+            msg_id = data.get("result", {}).get("message_id")
+            return {"ok": True, "message_id": msg_id, "error": None}
         logger.error("TG sendPhoto error for {ch}: {e}", ch=channel_id, e=data)
-        return False
+        return {"ok": False, "message_id": None, "error": str(data)}
     except Exception as e:
         logger.error("TG sendPhoto to {ch} failed: {e}", ch=channel_id, e=e)
-        return False
+        return {"ok": False, "message_id": None, "error": str(e)}
 
 
 def post_to_telegram(text: str, channel_id: str | None = None) -> bool:
@@ -127,7 +135,7 @@ def post_to_telegram(text: str, channel_id: str | None = None) -> bool:
     if not TG_BOT_TOKEN or not target:
         logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
         return False
-    return _send_text(text, target)
+    return _send_text(text, target)["ok"]
 
 
 def post_photo_to_telegram(photo_url: str, caption: str, channel_id: str | None = None) -> bool:
@@ -136,7 +144,7 @@ def post_photo_to_telegram(photo_url: str, caption: str, channel_id: str | None 
     if not TG_BOT_TOKEN or not target:
         logger.warning("TELEGRAM_BOT_TOKEN or TELEGRAM_CHANNEL_ID not set, skipping")
         return False
-    return _send_photo(photo_url, caption, target)
+    return _send_photo(photo_url, caption, target)["ok"]
 
 
 def _resolve_channel_ids(article_id: int) -> list[str | None]:
@@ -157,12 +165,54 @@ def _resolve_channel_ids(article_id: int) -> list[str | None]:
     return channels
 
 
+def _save_tg_message_id(article_id: int, msg_id: int, chat_id: str) -> None:
+    """Store the TG message_id and chat_id on the article for later metrics lookup."""
+    with db.get_conn() as conn:
+        conn.execute(
+            """UPDATE articles SET tg_message_id = %s, tg_chat_id = %s WHERE id = %s""",
+            (msg_id, chat_id, article_id),
+        )
+
+
+def _send_with_media_fallback(
+    post_text: str,
+    image_url: str | None,
+    channel_id: str,
+) -> dict:
+    """Send a post with media fallback strategy.
+
+    1. If image_url is set, try sendPhoto.
+    2. If sendPhoto fails (bad URL, TG error), fall back to sendText.
+    3. Return the result dict from whichever method succeeded.
+
+    Returns: {ok, message_id, error, method}
+    """
+    if image_url:
+        result = _send_photo(photo_url=image_url, caption=post_text, channel_id=channel_id)
+        if result["ok"]:
+            result["method"] = "photo"
+            return result
+        # Photo failed — fall back to text
+        logger.warning(
+            "sendPhoto failed for {ch}, falling back to text: {e}",
+            ch=channel_id, e=result.get("error"),
+        )
+
+    # Text-only (or photo fallback)
+    result = _send_text(text=post_text, channel_id=channel_id)
+    result["method"] = "text"
+    return result
+
+
 def publish_article(article: dict) -> bool:
     """Send article to Telegram channel(s) based on topic routing, then mark posted.
 
-    For each topic with a non-null channel_id, sends to that channel.
-    If no topics or all channel_ids are null, falls back to TG_CHANNEL_ID.
-    Returns True if at least one send succeeded.
+    Features integrated:
+    - One-post-per-event: only canonical articles from clusters are published
+    - Media fallback: photo → text on failure
+    - Locale gate: translate or skip if language mismatches channel locale
+    - Breaking news: prepend 🔴 prefix for breaking articles
+    - Metrics tracking: store tg_message_id for later engagement collection
     """
     post_text = article.get("generated_post_text") or format_post(article)
     image_url = article.get("image_url")
@@ -177,18 +227,56 @@ def publish_article(article: dict) -> bool:
         )
         return False
 
+    # Breaking news prefix
+    if article.get("is_breaking"):
+        from src.breaking_news import format_breaking_prefix
+        post_text = format_breaking_prefix(post_text)
+
     channels = _resolve_channel_ids(article_id)
+
+    # Determine article language for locale gate
+    article_lang = article.get("language") or "unknown"
 
     successes: list[str] = []
     failures: list[str] = []
     for ch in channels:
         target = ch or TG_CHANNEL_ID
-        if image_url:
-            ok = _send_photo(photo_url=image_url, caption=post_text, channel_id=target)
+
+        # Locale gate: check/translate for this channel's topic
+        if ch:
+            topic_row = None
+            with db.get_conn() as conn:
+                topic_row = conn.execute(
+                    """SELECT t.id, t.locale FROM topics t
+                       JOIN article_topics at ON at.topic_id = t.id
+                       WHERE at.article_id = %s AND t.channel_id = %s
+                       LIMIT 1""",
+                    (article_id, ch),
+                ).fetchone()
+
+            if topic_row and topic_row.get("locale"):
+                from src.locale_gate import locale_gate
+                gated_text, reason = locale_gate(post_text, article_lang, topic_row["id"])
+                if gated_text is None:
+                    logger.info(
+                        "Locale gate skipped article {} for channel {} ({})",
+                        article_id, ch, reason,
+                    )
+                    continue  # skip this channel, don't count as failure
+                post_text_for_channel = gated_text
+            else:
+                post_text_for_channel = post_text
         else:
-            ok = _send_text(text=post_text, channel_id=target)
-        if ok:
+            post_text_for_channel = post_text
+
+        # Send with media fallback
+        result = _send_with_media_fallback(post_text_for_channel, image_url, target)
+
+        if result["ok"]:
             successes.append(target)
+            # Save TG message_id for engagement metrics
+            if result.get("message_id"):
+                _save_tg_message_id(article_id, result["message_id"], target)
         else:
             failures.append(target)
 

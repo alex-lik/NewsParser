@@ -43,6 +43,21 @@ def main() -> int:
     parser.add_argument(
         "--engagement", action="store_true", help="Collect engagement metrics + adjust trust and exit"
     )
+    parser.add_argument(
+        "--tg-fetch", action="store_true", help="Fetch from Telegram channel sources only and exit"
+    )
+    parser.add_argument(
+        "--ab-test", action="store_true", help="Run A/B headline generation for pending articles and exit"
+    )
+    parser.add_argument(
+        "--verify-claims", action="store_true", help="Run claim verification for pending articles and exit"
+    )
+    parser.add_argument(
+        "--calendar", action="store_true", help="Show editorial calendar status and exit"
+    )
+    parser.add_argument(
+        "--llm-status", action="store_true", help="Show LLM provider chain health status and exit"
+    )
     args = parser.parse_args()
 
     # --pipeline is an alias for --oneshot --publish
@@ -85,6 +100,92 @@ def main() -> int:
         print(f"Sources adjusted:  {t_stats['sources_adjusted']}")
         print(f"  Boosted:         {t_stats['boosted']}")
         print(f"  Penalized:       {t_stats['penalized']}")
+        return 0
+
+    # --tg-fetch: fetch from Telegram channels
+    if args.tg_fetch:
+        from src.tg_fetcher import fetch_tg_sources
+        logger.info("=== Running Telegram channel fetch ===")
+        stats = fetch_tg_sources()
+        print(f"\n--- Telegram Fetch ---")
+        print(f"Posts found:   {stats['found']}")
+        print(f"Saved:         {stats['saved']}")
+        print(f"Skipped:       {stats['skipped']}")
+        print(f"Failed:        {stats['failed']}")
+        return 0
+
+    # --ab-test: A/B headline generation
+    if args.ab_test:
+        from src.ab_headlines import process_ab_headlines
+        from src.db import get_conn
+        logger.info("=== Running A/B headline generation ===")
+        with get_conn() as conn:
+            articles = conn.execute(
+                """SELECT a.id, a.title, a.content_clean
+                   FROM articles a
+                   WHERE a.generated_post_text IS NOT NULL
+                     AND a.is_duplicate = FALSE
+                     AND NOT EXISTS (SELECT 1 FROM ab_headlines ab WHERE ab.article_id = a.id)
+                   LIMIT 20"""
+            ).fetchall()
+        count = 0
+        for art in articles:
+            result = process_ab_headlines(dict(art))
+            if result:
+                count += 1
+                print(f"  Article {art['id']}: selected \"{result[:60]}...\"")
+        print(f"\n--- A/B Headlines ---")
+        print(f"Processed: {count}/{len(articles)}")
+        return 0
+
+    # --verify-claims: claim verification
+    if args.verify_claims:
+        from src.claim_verification import verify_article
+        from src.db import get_conn
+        logger.info("=== Running claim verification ===")
+        with get_conn() as conn:
+            articles = conn.execute(
+                """SELECT a.id, a.title, a.content_clean, a.source_tier, a.is_breaking, a.verification_score
+                   FROM articles a
+                   WHERE a.generated_post_text IS NOT NULL
+                     AND a.is_duplicate = FALSE
+                     AND a.verification_score IS NULL
+                     AND (a.source_tier <= 3 OR a.is_breaking = TRUE)
+                   LIMIT 10"""
+            ).fetchall()
+        count = 0
+        for art in articles:
+            result = verify_article(dict(art))
+            if result:
+                count += 1
+                print(f"  Article {art['id']}: score={result.get('score')}, claims={len(result.get('claims', []))}")
+        print(f"\n--- Claim Verification ---")
+        print(f"Processed: {count}/{len(articles)}")
+        return 0
+
+    # --calendar: show editorial calendar status
+    if args.calendar:
+        from src.editorial_calendar import get_calendar_status, get_next_available_slot
+        status = get_calendar_status()
+        next_slot = get_next_available_slot()
+        print("\n--- Editorial Calendar ---")
+        for k, v in status.items():
+            print(f"  {k}: {v}")
+        if next_slot:
+            print(f"  next_available_slot: {next_slot.isoformat()}")
+        else:
+            print(f"  next_available_slot: now")
+        return 0
+
+    # --llm-status: show LLM provider chain status
+    if args.llm_status:
+        from src.llm_provider import get_provider_status
+        status = get_provider_status()
+        print("\n--- LLM Provider Chain ---")
+        if not status:
+            print("  No providers configured")
+        for name, health in status.items():
+            print(f"  {name}: state={health['state']}, failures={health['failures']}, successes={health['successes']}")
         return 0
 
     def _shutdown(signum, frame):

@@ -1,12 +1,15 @@
-"""Groq-based LLM judge for final article deduplication decisions."""
+"""Groq-based LLM judge for final article deduplication decisions.
+
+Uses the unified llm_provider with automatic fallback chain.
+"""
 
 import json
-import os
 
 from loguru import logger
-from groq import Groq
 
-JUDGE_MODEL = "llama-3.3-70b-versatile"
+from src.llm_provider import chat_completion
+
+JUDGE_MODEL = "llama-3.3-70b-versatile"  # legacy reference; provider chain handles model selection
 
 SYSTEM_PROMPT = (
     "You are a news deduplication judge. Given two news articles, decide if they "
@@ -14,18 +17,12 @@ SYSTEM_PROMPT = (
     '{"same_event": bool, "confidence": float between 0.0 and 1.0, "reason": string}'
 )
 
-_client = None
+_client = None  # deprecated — kept for backward compat
 
 
-def _get_client() -> Groq | None:
-    global _client
-    api_key = os.getenv("GROQ_API_KEY", "")
-    if not api_key:
-        logger.warning("GROQ_API_KEY is not set — LLM judge disabled")
-        return None
-    if _client is None:
-        _client = Groq(api_key=api_key)
-    return _client
+def _get_client():
+    """Deprecated. Use chat_completion() from llm_provider instead."""
+    return None
 
 
 def _truncate(text: str, max_len: int = 1500) -> str:
@@ -35,11 +32,7 @@ def _truncate(text: str, max_len: int = 1500) -> str:
 
 
 def judge_pair(article_a: dict, article_b: dict) -> dict:
-    """Compare two articles via Groq LLM and return a verdict dict."""
-    client = _get_client()
-    if client is None:
-        return {"same_event": False, "confidence": 0.0, "reason": "LLM judge disabled", "article_a_id": article_a.get("id"), "article_b_id": article_b.get("id")}
-
+    """Compare two articles via LLM and return a verdict dict."""
     user_msg = (
         f"Article A:\nTitle: {article_a.get('title', '')}\n"
         f"Source: {article_a.get('source_name', '')}\n"
@@ -51,27 +44,36 @@ def judge_pair(article_a: dict, article_b: dict) -> dict:
         f"Content: {_truncate(article_b.get('content_clean', ''))}"
     )
 
+    raw = chat_completion(
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_msg},
+        ],
+        temperature=0.0,
+        max_tokens=256,
+        response_format={"type": "json_object"},
+    )
+
+    if raw is None:
+        return {
+            "same_event": False,
+            "confidence": 0.0,
+            "reason": "All LLM providers unavailable",
+            "article_a_id": article_a.get("id"),
+            "article_b_id": article_b.get("id"),
+        }
+
     try:
-        resp = client.chat.completions.create(
-            model=JUDGE_MODEL,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_msg},
-            ],
-            temperature=0.0,
-            max_tokens=256,
-        )
-        raw = resp.choices[0].message.content.strip()
         result = json.loads(raw)
         result["article_a_id"] = article_a.get("id")
         result["article_b_id"] = article_b.get("id")
         return result
-    except Exception as exc:
-        logger.error("LLM judge error: {}", exc)
+    except json.JSONDecodeError:
+        logger.warning("LLM judge returned non-JSON: {}", raw[:200])
         return {
             "same_event": False,
             "confidence": 0.0,
-            "reason": f"API error: {exc}",
+            "reason": f"Non-JSON response: {raw[:100]}",
             "article_a_id": article_a.get("id"),
             "article_b_id": article_b.get("id"),
         }
@@ -79,10 +81,6 @@ def judge_pair(article_a: dict, article_b: dict) -> dict:
 
 def judge_candidates(candidates: list[tuple[dict, dict]]) -> list[dict]:
     """Run the LLM judge on every candidate pair and return results."""
-    client = _get_client()
-    if client is None:
-        return []
-
     results = []
     for art_a, art_b in candidates:
         verdict = judge_pair(art_a, art_b)

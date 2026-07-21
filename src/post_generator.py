@@ -1,9 +1,11 @@
-"""Groq LLM-powered Telegram post generator for NewsParser."""
+"""LLM-powered Telegram post generator for NewsParser.
+
+Uses the unified llm_provider with automatic fallback chain (Groq → OpenAI → Ollama).
+"""
 
 import json
 import os
 
-from groq import Groq
 from loguru import logger
 
 from src import db
@@ -11,7 +13,9 @@ from src import style_manager
 from src.approval import queue_for_approval, should_force_moderation
 from src.post_validator import validate_generated_post
 from src.alerts import send_alert
-MODEL = "llama-3.3-70b-versatile"
+from src.llm_provider import chat_completion
+
+MODEL = "llama-3.3-70b-versatile"  # legacy reference; provider chain handles model selection
 
 SYSTEM_PROMPT = (
     "You are a Telegram news channel copywriter. Given a news article, generate an "
@@ -25,18 +29,12 @@ SYSTEM_PROMPT = (
     "Respond ONLY with valid JSON: {\"post_text\": string}"
 )
 
-_client = None
+_client = None  # deprecated — kept for backward compat
 
 
-def _get_client() -> Groq | None:
-    global _client
-    api_key = os.getenv("GROQ_API_KEY", "")
-    if not api_key:
-        logger.warning("GROQ_API_KEY is not set — post generation disabled")
-        return None
-    if _client is None:
-        _client = Groq(api_key=api_key)
-    return _client
+def _get_client():
+    """Deprecated. Use chat_completion() from llm_provider instead."""
+    return None
 
 
 def _truncate(text: str, max_len: int = 4000) -> str:
@@ -100,14 +98,11 @@ def _get_default_style() -> dict | None:
 
 
 def generate_post(article: dict) -> str | None:
-    """Generate a Telegram post for a single article via Groq LLM.
+    """Generate a Telegram post for a single article via LLM.
 
+    Uses the unified provider chain with automatic fallback.
     Returns the post text or None on failure.
     """
-    client = _get_client()
-    if client is None:
-        return None
-
     user_msg = (
         f"Title: {article.get('title', '')}\n"
         f"Source: {article.get('source_name', '')}\n"
@@ -134,32 +129,28 @@ def generate_post(article: dict) -> str | None:
         temperature = min(temperature, 0.3)
         max_tokens = min(max_tokens, 800)
 
+    raw = chat_completion(
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_msg},
+        ],
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format={"type": "json_object"},
+    )
+
+    if raw is None:
+        logger.error("Post generation failed for article {} — all LLM providers unavailable", article.get("id"))
+        send_alert(f"Post generation failed for article {article.get('id')}: all LLM providers unavailable", level="warning")
+        return None
+
     try:
-        resp = client.chat.completions.create(
-            model=MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_msg},
-            ],
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        raw = resp.choices[0].message.content.strip()
         result = json.loads(raw)
         return result.get("post_text")
     except json.JSONDecodeError as jde:
-        logger.warning(
-            "LLM returned non-JSON for article {}: {}",
-            article.get("id"), jde,
-        )
-        try:
-            return raw  # type: ignore[possibly-undefined]
-        except NameError:
-            return None
-    except Exception as exc:
-        logger.error("Post generation error for article {}: {}", article.get("id"), exc)
-        send_alert(f"Post generation error for article {article.get('id')}: {exc}", level="warning")
-        return None
+        logger.warning("LLM returned non-JSON for article {}: {}", article.get("id"), jde)
+        return raw  # best-effort: use raw text as the post
+
 
 
 def generate_posts_batch(batch_size: int = 20, force_validation: bool = False) -> dict:

@@ -135,6 +135,18 @@ def process_queue(batch_size: int = 5, min_interval_minutes: int = 15) -> dict:
         if i > 0 and rate_limit_delay > 0:
             time.sleep(rate_limit_delay)
 
+        # Editorial calendar gate: rate limit, silence window, diversity
+        from src.editorial_calendar import can_publish_now
+        can_publish, reason = can_publish_now(article)
+        if not can_publish:
+            stats["skipped"] += 1
+            logger.info(
+                "Editorial calendar: skipping article {id} — {reason}",
+                id=article["id"],
+                reason=reason,
+            )
+            continue
+
         try:
             ok = poster.publish_article(article)
         except Exception as e:

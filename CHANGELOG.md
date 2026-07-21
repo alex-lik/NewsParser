@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.3.0](https://github.com/alex-lik/NewsParser/compare/v1.2.0...v1.3.0) (2026-07-21)
+
+
+### Features
+
+* 5 features for top-tier news channel ([f059467](https://github.com/alex-lik/NewsParser/commit/f0594679e094235c3bb91eb901111d75afe36a3d))
+* features 6-12 — LLM fallback, batch embed, editorial calendar, TG sources, A/B headlines, claim verification, multi-channel curation ([dfe455c](https://github.com/alex-lik/NewsParser/commit/dfe455c9ce6194b6848be5ab6aab60feedde8cc2))
+
+
+### Bug Fixes
+
+* источники в sidebar + white-on-white + полноценный auto-approve ([e7ae721](https://github.com/alex-lik/NewsParser/commit/e7ae72116e1878a723f3044c8f3fce3dc80833c0)), closes [#000000](https://github.com/alex-lik/NewsParser/issues/000000) [#000000](https://github.com/alex-lik/NewsParser/issues/000000)
+
 ## [1.2.0](https://github.com/alex-lik/NewsParser/compare/v1.1.0...v1.2.0) (2026-07-21)
 
 

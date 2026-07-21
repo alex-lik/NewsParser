@@ -1,5 +1,6 @@
 """Streamlit moderation dashboard for NewsParser."""
 
+import hashlib
 import json
 import os
 import sys
@@ -20,6 +21,47 @@ from src.fetcher import fetch_and_save
 from src.deduper import mark_duplicates
 from src import style_manager
 from src.analytics import get_basic_stats, get_posts_by_topic, get_top_sources, get_daily_activity
+from src.poster import publish_article as _publish_article
+from src.post_generator import generate_post as _generate_post
+from src.db import save_generated_post
+
+# ── Auth config ───────────────────────────────────────────────────────────────
+AUTH_USERNAME = os.environ.get("AUTH_USERNAME", "")
+_auth_pass = os.environ.get("AUTH_PASSWORD", "")
+AUTH_PASSWORD_HASH = hashlib.sha256(_auth_pass.encode()).hexdigest() if _auth_pass else ""
+
+
+def _check_password() -> bool:
+    """Check if the user is authenticated via session state."""
+    if not AUTH_USERNAME or not AUTH_PASSWORD_HASH:
+        st.error("❌ Авторизация не настроена. Добавьте AUTH_USERNAME и AUTH_PASSWORD в .env")
+        return False
+
+    if st.session_state.get("authenticated"):
+        return True
+
+    st.markdown("""
+    <style>
+    .stApp { max-width: 400px; margin: 12vh auto; }
+    .login-title { text-align: center; font-size: 1.8em; margin-bottom: 1em; }
+    </style>
+    <div class="login-title">📰 News Aggregator</div>
+    """, unsafe_allow_html=True)
+
+    with st.form("login_form"):
+        username = st.text_input("Логин", placeholder="Имя пользователя")
+        password = st.text_input("Пароль", type="password", placeholder="••••••••")
+        submitted = st.form_submit_button("Войти", type="primary", use_container_width=True)
+
+        if submitted:
+            if username == AUTH_USERNAME and \
+               hashlib.sha256(password.encode()).hexdigest() == AUTH_PASSWORD_HASH:
+                st.session_state["authenticated"] = True
+                st.rerun()
+            else:
+                st.error("Неверный логин или пароль")
+
+    return False
 
 SOURCE_COLORS = {
     "BBC Ukrainian": "#E3F2FD",
@@ -39,8 +81,10 @@ DEFAULT_SOURCE_COLOR = "#F5F5F5"
 
 def _source_badge_html(name: str) -> str:
     color = SOURCE_COLORS.get(name, DEFAULT_SOURCE_COLOR)
+    # Use the background color as is; text color is handled by custom CSS
     return (
-        f'<span style="background-color:{color};'
+        f'<span class="article-source-badge" style="background-color:{color};'
+        f'color:#000000;'
         f'padding:2px 8px;border-radius:4px;'
         f'font-size:0.85em;font-weight:600;'
         f'display:inline-block;margin-right:4px;">'
@@ -82,6 +126,43 @@ def _get_articles_for_review() -> list[dict]:
 
 
 st.set_page_config(page_title="News Aggregator — Модерация", layout="wide")
+
+# ── Auth guard ────────────────────────────────────────────────────────────────
+if not _check_password():
+    st.stop()
+
+# ── Custom CSS для совместимости тем ──────────────────────────────────────────
+st.markdown("""
+<style>
+/* Принудительный цвет текста для всех элементов — решает white-on-white */
+.stApp, .stMarkdown, .stText, div, p, span, h1, h2, h3, h4, h5, h6,
+.stDataFrame, .stTable, [data-testid="stColumn"], [data-testid="column"] {
+    color: inherit !important;
+}
+/* Прозрачный фон для source badges */
+div:has(> span[style*="background-color"]) {
+    background: transparent !important;
+}
+/* Стили для источников: гарантируем читаемый текст */
+.article-source-badge {
+    background: #f0f2f6;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.85em;
+    font-weight: 600;
+    display: inline-block;
+    margin-right: 4px;
+}
+/* data_editor тёмный текст на любом фоне */
+[data-testid="stDataFrame"] td {
+    color: #31333F !important;
+}
+/* Sidebar — белый текст на тёмном фоне */
+[data-testid="stSidebar"] .stMarkdown, [data-testid="stSidebar"] p, [data-testid="stSidebar"] span {
+    color: #fafafa !important;
+}
+</style>
+""", unsafe_allow_html=True)
 
 st.title("📰 News Aggregator — Модерация")
 
@@ -155,7 +236,19 @@ with tab_moderation:
             col_approve, col_dup = st.columns(2)
             with col_approve:
                 if st.button("✅ Одобрить", key=f"approve_{art['id']}", use_container_width=True):
-                    approve_article(art["id"])
+                    with st.spinner("Генерация поста и публикация..."):
+                        post_text = _generate_post(art)
+                        if post_text:
+                            save_generated_post(art["id"], post_text)
+                            # re-fetch with post_text for publishing
+                            art["generated_post_text"] = post_text
+                            ok = _publish_article(art)
+                            if ok:
+                                st.success(f"✅ Статья опубликована в канале")
+                            else:
+                                st.warning("⚠️ Пост сгенерирован, но публикация не удалась")
+                        else:
+                            st.error("❌ Не удалось сгенерировать пост")
                     st.rerun()
             with col_dup:
                 if st.button("❌ Дубль", key=f"dub_{art['id']}", use_container_width=True):

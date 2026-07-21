@@ -85,6 +85,19 @@ def approve_article(article_id: int) -> None:
         )
 
 
+def set_auto_moderation(article_id: int, status: str, reason: str = "") -> None:
+    """Mark an article's auto_moderation_status ('auto_approved' / 'auto_rejected').
+
+    The reason is stored in validation_issues for traceability.
+    """
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE articles SET validation_issues = %s WHERE id = %s",
+            (f"[auto_mod] {status}: {reason}" if reason else f"[auto_mod] {status}",
+             article_id),
+        )
+
+
 def get_sources(active_only: bool = True) -> list[dict]:
     with get_conn() as conn:
         if active_only:

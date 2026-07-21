@@ -193,7 +193,7 @@ if not _check_password():
 st.markdown("""
 <style>
 /* Принудительный цвет текста для всех элементов — решает white-on-white */
-.stApp, .stMarkdown, .stText, div, p, span, h1, h2, h3, h4, h5, h6,
+.stApp, .stMarkdown, .stText, div, p, h1, h2, h3, h4, h5, h6,
 .stDataFrame, .stTable, [data-testid="stColumn"], [data-testid="column"] {
     color: inherit !important;
 }
@@ -201,15 +201,21 @@ st.markdown("""
 div:has(> span[style*="background-color"]) {
     background: transparent !important;
 }
-/* Стили для источников: гарантируем читаемый текст */
+/* Стили для источников: гарантируем читаемый ТЕКСТ (background остаётся
+   inline — задаётся по имени источника через SOURCE_COLORS).
+   !important нужен, иначе правило color: inherit !important выше
+   перебивает inline color:#000. */
 .article-source-badge {
-    background: #f0f2f6;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 0.85em;
-    font-weight: 600;
-    display: inline-block;
-    margin-right: 4px;
+    color: #000000 !important;
+    padding: 2px 8px !important;
+    border-radius: 4px !important;
+    font-size: 0.85em !important;
+    font-weight: 600 !important;
+    display: inline-block !important;
+    margin-right: 4px !important;
+}
+.article-source-badge * {
+    color: #000000 !important;
 }
 /* data_editor тёмный текст на любом фоне */
 [data-testid="stDataFrame"] td {
@@ -634,6 +640,21 @@ with tab_styles:
 
 # ── Кластеры tab ──────────────────────────────────────────────────────────────
 with tab_clusters:
+    st.subheader("🧩 Кластеры событий")
+    st.info(
+        "**Что это:** Когда несколько источников пишут про одно и то же событие "
+        "(например, «Зеленский встретился с Макроном» — УНИАН, УП, BBC, Reuters), "
+        "система объединяет их в один **кластер**.\n\n"
+        "**Зачем:** Чтобы не публиковать 5 одинаковых постов в канал. "
+        "Публикуется только **каноническая** статья кластера (выбирается автоматически), "
+        "остальные скрываются.\n\n"
+        "**Алгоритм:** Сначала делается embedding (векторное представление) "
+        "текста через OpenAI API, потом близкие по смыслу статьи "
+        "(cosine similarity) объединяются через DBSCAN.\n\n"
+        "**Что здесь можно:** посмотреть кластеры, увидеть какая статья каноническая, "
+        "переназначить каноничность вручную (кнопка «Сделать канонической»)."
+    )
+    st.divider()
     if "clusters_initialized" not in st.session_state:
         st.session_state["clusters_initialized"] = True
 
@@ -921,6 +942,24 @@ with st.sidebar:
     except Exception:
         pass
 
+    st.divider()
+    st.subheader("Источники")
+    sources = get_sources(active_only=True)
+    for s in sources:
+        name = s["name"]
+        color = SOURCE_COLORS.get(name, DEFAULT_SOURCE_COLOR)
+        # Force dark text on light backgrounds (was the white-on-white bug).
+        st.markdown(
+            f'<span class="article-source-badge" style="background-color:{color};'
+            f'color:#000000;'
+            f'padding:2px 8px;border-radius:4px;'
+            f'font-size:0.9em;font-weight:600;display:inline-block;'
+            f'margin-bottom:4px;">{html.escape(name)}</span>',
+            unsafe_allow_html=True,
+        )
+    if not sources:
+        st.info("Нет активных источников.")
+
 
 # ── Настройки модерации tab ────────────────────────────────────────────────────
 with tab_settings:
@@ -983,6 +1022,39 @@ with tab_settings:
             )
             st.success("✅ Настройки сохранены")
             st.rerun()
+
+    st.divider()
+    st.markdown("##### ▶️ Запустить автопроверку сейчас")
+    st.caption(
+        "Прогоняет **все** ожидающие статьи через LLM. Если LLM говорит «одобрить» "
+        "с высокой уверенностью — пост генерится и публикуется. «Отклонить» — "
+        "помечается как rejected. «Не уверен» — остаётся в очереди на ручную проверку."
+    )
+    col_run1, col_run2 = st.columns(2)
+    with col_run1:
+        run_limit = st.number_input("Лимит статей за прогон", 1, 200, 20, key="run_limit")
+    with col_run2:
+        run_min_conf = st.slider("Мин. уверенность для автодействия", 0.0, 1.0, 0.7, 0.05, key="run_min_conf")
+
+    cc1, cc2 = st.columns(2)
+    with cc1:
+        if st.button("🔍 Dry-run (только посмотреть)", use_container_width=True):
+            from src.auto_approve_pipeline import run_auto_approve
+            with st.spinner(f"Прогоняю {run_limit} статей через LLM (без публикации)..."):
+                try:
+                    stats = run_auto_approve(limit=int(run_limit), min_confidence=run_min_conf, dry_run=True)
+                    st.info(f"📊 {stats}")
+                except Exception as e:
+                    st.error(f"Ошибка: {e}")
+    with cc2:
+        if st.button("▶️ Запустить автопроверку (с публикацией)", type="primary", use_container_width=True):
+            from src.auto_approve_pipeline import run_auto_approve
+            with st.spinner(f"Автопроверка {run_limit} статей + публикация..."):
+                try:
+                    stats = run_auto_approve(limit=int(run_limit), min_confidence=run_min_conf, dry_run=False)
+                    st.success(f"✅ Готово: {stats}")
+                except Exception as e:
+                    st.error(f"Ошибка: {e}")
 
     st.divider()
     st.markdown("##### Текущие значения")

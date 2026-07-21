@@ -46,10 +46,16 @@ def _truncate(text: str, max_len: int = 4000) -> str:
 
 
 def _get_style_for_article(article: dict) -> dict | None:
-    """Return the first style assigned to one of the article's topics, or None."""
+    """Return the first style assigned to one of the article's topics.
+
+    Fallback chain:
+    1. Topic-specific style (joined via topics.style_id)
+    2. Default style from moderation_settings.default_style_id
+    3. None (caller uses SYSTEM_PROMPT default)
+    """
     article_id = article.get("id")
     if not article_id:
-        return None
+        return _get_default_style()
 
     try:
         with db.get_conn() as conn:
@@ -63,7 +69,7 @@ def _get_style_for_article(article: dict) -> dict | None:
             ).fetchall()
     except Exception as exc:
         logger.warning("Failed to fetch topics for article {}: {}", article_id, exc)
-        return None
+        return _get_default_style()
 
     for row in rows:
         style = style_manager.get_style_by_topic(row["name"])
@@ -74,6 +80,22 @@ def _get_style_for_article(article: dict) -> dict | None:
             )
             return style
 
+    return _get_default_style()
+
+
+def _get_default_style() -> dict | None:
+    """Read moderation_settings.default_style_id and fetch that style."""
+    try:
+        with db.get_conn() as conn:
+            row = conn.execute(
+                "SELECT default_style_id FROM moderation_settings WHERE id = 1"
+            ).fetchone()
+        if row and row["default_style_id"]:
+            style = style_manager.get_style_by_id(row["default_style_id"])
+            if style:
+                return style
+    except Exception as exc:
+        logger.debug("No default style configured: {}", exc)
     return None
 
 

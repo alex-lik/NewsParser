@@ -26,6 +26,8 @@ from src.analytics import get_basic_stats, get_posts_by_topic, get_top_sources, 
 from src.poster import publish_article as _publish_article
 from src.post_generator import generate_post as _generate_post
 from src.db import save_generated_post
+from src import moderation_settings as mod_settings
+from src import auto_moderator
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 AUTH_USERNAME = os.environ.get("AUTH_USERNAME", "")
@@ -88,6 +90,24 @@ SOURCE_COLORS = {
 }
 
 DEFAULT_SOURCE_COLOR = "#F5F5F5"
+
+
+def _generate_post_with_feedback(article: dict, feedback: str) -> str | None:
+    """Regenerate a post, optionally incorporating user feedback.
+
+    Feedback is injected into the article's content_clean as a [USER FEEDBACK]
+    prefix so the LLM sees it without us having to thread it through the prompt
+    template machinery. Empty feedback = plain generate_post.
+    """
+    from src.post_generator import generate_post
+    if feedback:
+        art2 = dict(article)
+        original = art2.get("content_clean", "")
+        art2["content_clean"] = (
+            f"[USER FEEDBACK FROM PREVIOUS ATTEMPT: {feedback}]\n\n{original}"
+        )
+        return generate_post(art2)
+    return generate_post(article)
 
 
 def _source_badge_html(name: str) -> str:
@@ -204,7 +224,9 @@ div:has(> span[style*="background-color"]) {
 
 st.title("📰 News Aggregator — Модерация")
 
-tab_moderation, tab_topics, tab_styles, tab_clusters, tab_sources, tab_analytics, tab_modstats = st.tabs(["Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры", "Источники", "Аналитика", "Статистика модерации"])
+tab_moderation, tab_topics, tab_styles, tab_clusters, tab_sources, tab_analytics, tab_modstats, tab_settings = st.tabs([
+    "Модерация", "Темы и каналы", "Стили шаблонов", "Кластеры", "Источники", "Аналитика", "Статистика модерации", "⚙️ Настройки"
+])
 
 # ── Модерация tab ──────────────────────────────────────────────────────────────
 with tab_moderation:
@@ -279,47 +301,131 @@ with tab_moderation:
                 st.markdown(f"[Открыть статью]({url})")
             col_approve, col_dup = st.columns(2)
             with col_approve:
-                approving_key = f"approving_{art['id']}"
-                approve_clicked = st.button(
-                    "✅ Одобрить",
-                    key=f"approve_{art['id']}",
-                    use_container_width=True,
-                    disabled=st.session_state.get(approving_key, False),
-                )
-                if approve_clicked:
-                    st.session_state[approving_key] = True
-                    with st.spinner("Генерация поста и публикация..."):
-                        post_text = _generate_post(art)
-                        if not post_text:
-                            st.error("❌ Не удалось сгенерировать пост")
-                            st.session_state[approving_key] = False
-                            st.rerun()
-                        try:
-                            save_generated_post(art["id"], post_text)
-                        except Exception as e:
-                            st.error(f"❌ Ошибка сохранения поста: {e}")
-                            st.session_state[approving_key] = False
-                            st.rerun()
-                        art_dict = dict(art)
-                        art_dict["generated_post_text"] = post_text
-                        try:
-                            ok = _publish_article(art_dict)
-                        except Exception as e:
-                            logger.exception("publish_article raised for {}", art["id"])
-                            st.error(f"❌ Публикация упала с исключением: {e}")
-                            st.warning("Пост сгенерирован и сохранён, но НЕ опубликован. Можно попробовать ещё раз.")
-                            st.session_state[approving_key] = False
-                            st.rerun()
-                        if ok:
-                            st.success("✅ Статья опубликована в канале")
+                settings = mod_settings.get_settings()
+                preview_mode = settings["preview_mode_enabled"]
+                # LLM auto-moderation hint (only shown if enabled)
+                if settings["auto_moderation_enabled"] and art.get("source_tier", 3) >= settings["auto_moderation_min_tier"]:
+                    if st.button("🤖 LLM-проверка", key=f"llm_check_{art['id']}", use_container_width=True):
+                        with st.spinner("LLM проверяет статью..."):
+                            verdict = auto_moderator.moderate_article(art)
+                        if verdict["verdict"] == "approve":
+                            st.success(f"✅ LLM: одобрить ({verdict['confidence']:.0%}). {verdict['reason']}")
+                        elif verdict["verdict"] == "reject":
+                            st.error(f"❌ LLM: отклонить ({verdict['confidence']:.0%}). {verdict['reason']}")
                         else:
-                            st.warning("⚠️ Пост сгенерирован, но публикация не удалась")
-                    st.session_state[approving_key] = False
-                    st.rerun()
+                            st.warning(f"⚠️ LLM: не уверен. {verdict['reason']}")
+                if preview_mode:
+                    preview_key = f"preview_{art['id']}"
+                    if st.button("✍️ Подготовить к публикации", key=f"prepare_{art['id']}", use_container_width=True):
+                        st.session_state[preview_key] = "loading"
+                        st.rerun()
+                else:
+                    # Old single-click approve flow (when preview disabled)
+                    if st.button("✅ Одобрить и опубликовать", key=f"approve_{art['id']}", use_container_width=True):
+                        with st.spinner("Генерация и публикация..."):
+                            post_text = _generate_post(art)
+                            if post_text:
+                                save_generated_post(art["id"], post_text)
+                                art_dict = dict(art)
+                                art_dict["generated_post_text"] = post_text
+                                ok = _publish_article(art_dict)
+                                if ok:
+                                    st.success("✅ Опубликовано")
+                                else:
+                                    st.warning("⚠️ Публикация не удалась")
+                            else:
+                                st.error("❌ Не удалось сгенерировать пост")
+                        st.rerun()
             with col_dup:
                 if st.button("❌ Дубль", key=f"dub_{art['id']}", use_container_width=True):
                     mark_as_duplicate(art["id"])
                     st.rerun()
+
+            # ── Preview / edit / publish flow ─────────────────────────────────
+            if st.session_state.get(preview_key) == "loading":
+                st.session_state[preview_key] = "editing"
+                with st.spinner("Генерация поста..."):
+                    post_text = _generate_post(art)
+                if not post_text:
+                    st.error("❌ Не удалось сгенерировать пост")
+                    st.session_state[preview_key] = "error"
+                    st.rerun()
+                try:
+                    save_generated_post(art["id"], post_text)
+                except Exception as e:
+                    st.error(f"❌ Ошибка сохранения: {e}")
+                    st.session_state[preview_key] = "error"
+                    st.rerun()
+                st.session_state[f"post_{art['id']}"] = post_text
+                st.rerun()
+
+            if st.session_state.get(preview_key) == "editing":
+                st.divider()
+                st.markdown("**📝 Предпросмотр поста (можно редактировать):**")
+                post_key = f"post_{art['id']}"
+                edited_post = st.text_area(
+                    "Текст поста",
+                    value=st.session_state.get(post_key, ""),
+                    height=240,
+                    key=f"editor_{art['id']}",
+                )
+                # Auto-save edits to the same session_state key
+                st.session_state[post_key] = edited_post
+
+                feedback_key = f"feedback_{art['id']}"
+                feedback = st.text_input(
+                    "💬 Что не нравится? (для регенерации)",
+                    key=feedback_key,
+                    placeholder="например: слишком формально, добавь эмодзи, перепиши первый абзац",
+                )
+
+                bcol1, bcol2, bcol3 = st.columns(3)
+                with bcol1:
+                    if st.button("✅ Опубликовать", key=f"pub_{art['id']}", type="primary", use_container_width=True):
+                        art_dict = dict(art)
+                        art_dict["generated_post_text"] = edited_post
+                        # Persist any final edits before publishing
+                        try:
+                            save_generated_post(art["id"], edited_post)
+                        except Exception as e:
+                            st.error(f"❌ Ошибка сохранения: {e}")
+                            st.stop()
+                        with st.spinner("Публикация в канале..."):
+                            try:
+                                ok = _publish_article(art_dict)
+                            except Exception as e:
+                                st.error(f"❌ Публикация упала: {e}")
+                                st.stop()
+                        if ok:
+                            st.success("✅ Опубликовано в канале!")
+                            st.session_state[preview_key] = "published"
+                        else:
+                            st.warning("⚠️ Не удалось опубликовать")
+                with bcol2:
+                    if st.button("🔄 Регенерировать", key=f"regen_{art['id']}", use_container_width=True):
+                        # Build a feedback-augmented prompt
+                        art_for_regen = dict(art)
+                        if feedback:
+                            art_for_regen["_user_feedback"] = feedback
+                        with st.spinner("Регенерация..."):
+                            new_text = _generate_post_with_feedback(art_for_regen, feedback)
+                        if new_text:
+                            st.session_state[post_key] = new_text
+                            try:
+                                save_generated_post(art["id"], new_text)
+                            except Exception:
+                                pass
+                            st.success("♻️ Пост перегенерирован")
+                            st.rerun()
+                        else:
+                            st.error("❌ Не удалось перегенерировать")
+                with bcol3:
+                    if st.button("❌ Отклонить", key=f"rej_{art['id']}", use_container_width=True):
+                        from src.db import set_approval_status
+                        set_approval_status(art["id"], "rejected")
+                        st.session_state[preview_key] = "rejected"
+                        st.info("Статья отклонена")
+                        st.rerun()
 
 # ── Темы и каналы tab ──────────────────────────────────────────────────────────
 with tab_topics:
@@ -437,6 +543,20 @@ with tab_topics:
 
 # ── Стили шаблонов tab ────────────────────────────────────────────────────────
 with tab_styles:
+    st.subheader("Стили шаблонов")
+    st.info(
+        "**Как применяются стили:**\n\n"
+        "1. При генерации поста сначала ищется стиль, привязанный к теме статьи "
+        "(`topics.style_id`).\n"
+        "2. Если у статьи несколько тем — берётся стиль темы с наивысшим `priority`.\n"
+        "3. Если ни одна тема не имеет стиля — используется **стиль по умолчанию** "
+        "(настраивается во вкладке «⚙️ Настройки»).\n"
+        "4. Если и он не задан — встроенный SYSTEM_PROMPT.\n\n"
+        "Стиль управляет: системным промптом, temperature, max_tokens, "
+        "editorial_rules (видны при редактировании)."
+    )
+
+    st.divider()
     st.subheader("Создать новый стиль")
 
     with st.form("new_style_form", clear_on_submit=True):
@@ -801,15 +921,84 @@ with st.sidebar:
     except Exception:
         pass
 
+
+# ── Настройки модерации tab ────────────────────────────────────────────────────
+with tab_settings:
+    st.subheader("⚙️ Настройки модерации")
+    st.caption("Глобальные переключатели режимов. Изменения применяются сразу.")
+
+    current = mod_settings.get_settings()
+    all_styles = style_manager.get_all_styles()
+    style_options = {0: "— Не задан (используется встроенный SYSTEM_PROMPT) —"}
+    for s in all_styles:
+        style_options[s["id"]] = f"#{s['id']} · {s['display_name']}"
+
+    with st.form("settings_form"):
+        st.markdown("##### 🤖 LLM-автомодерация")
+        st.caption(
+            "Когда включено — на странице модерации появляется кнопка «LLM-проверка». "
+            "LLM оценивает статью и говорит «одобрить» / «отклонить» / «не уверен». "
+            "Решение остаётся за вами — это подсказка, а не автопилот."
+        )
+        auto_on = st.checkbox(
+            "Включить LLM-автомодерацию",
+            value=current["auto_moderation_enabled"],
+        )
+        auto_min_tier = st.slider(
+            "Минимальный source_tier для LLM-проверки (1=низкий, 5=высокий)",
+            min_value=1, max_value=5,
+            value=current["auto_moderation_min_tier"],
+        )
+
+        st.markdown("##### 👁 Режим предпросмотра")
+        st.caption(
+            "Если включено — кнопка «Подготовить к публикации» сначала показывает "
+            "сгенерированный пост в редакторе. Можно править, попросить регенерацию "
+            "(с комментарием что не так), отклонить или опубликовать."
+        )
+        preview_on = st.checkbox(
+            "Включить режим предпросмотра перед публикацией",
+            value=current["preview_mode_enabled"],
+        )
+
+        st.markdown("##### 🎨 Стиль по умолчанию")
+        st.caption(
+            "Используется когда у статьи нет темы со своим стилем. "
+            "Темы со стилем имеют приоритет."
+        )
+        default_style_id = st.selectbox(
+            "Стиль по умолчанию",
+            options=list(style_options.keys()),
+            format_func=lambda x: style_options[x],
+            index=list(style_options.keys()).index(current["default_style_id"] or 0)
+                if (current["default_style_id"] or 0) in style_options else 0,
+        )
+
+        if st.form_submit_button("💾 Сохранить", type="primary", use_container_width=True):
+            mod_settings.update_settings(
+                auto_moderation_enabled=auto_on,
+                auto_moderation_min_tier=auto_min_tier,
+                preview_mode_enabled=preview_on,
+                default_style_id=default_style_id if default_style_id != 0 else None,
+            )
+            st.success("✅ Настройки сохранены")
+            st.rerun()
+
+    st.divider()
+    st.markdown("##### Текущие значения")
+    st.json(current)
+
     st.subheader("Источники")
     sources = get_sources(active_only=True)
     for s in sources:
         name = s["name"]
         color = SOURCE_COLORS.get(name, DEFAULT_SOURCE_COLOR)
+        # Force dark text on light backgrounds (was the white-on-white bug).
         st.markdown(
-            f'<span style="background-color:{color};'
+            f'<span class="article-source-badge" style="background-color:{color};'
+            f'color:#000000;'
             f'padding:2px 8px;border-radius:4px;'
-            f'font-size:0.9em;display:inline-block;'
-            f'margin-bottom:4px;">{name}</span>',
+            f'font-size:0.9em;font-weight:600;display:inline-block;'
+            f'margin-bottom:4px;">{html.escape(name)}</span>',
             unsafe_allow_html=True,
         )

@@ -99,6 +99,17 @@ CREATE INDEX IF NOT EXISTS idx_articles_published ON articles(published_at);
 CREATE INDEX IF NOT EXISTS idx_articles_source ON articles(source_id);
 CREATE INDEX IF NOT EXISTS idx_articles_cluster ON articles(event_cluster_id);
 
+-- Moderation settings (singleton row id=1)
+CREATE TABLE IF NOT EXISTS moderation_settings (
+    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    auto_moderation_enabled BOOLEAN DEFAULT FALSE,
+    auto_moderation_min_tier INTEGER DEFAULT 3,
+    preview_mode_enabled BOOLEAN DEFAULT TRUE,
+    default_style_id INTEGER REFERENCES styles(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+INSERT INTO moderation_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+
 -- pgvector index (IVFFlat for cosine similarity)
 CREATE INDEX IF NOT EXISTS idx_articles_embedding
     ON articles USING ivfflat (embedding vector_cosine_ops)

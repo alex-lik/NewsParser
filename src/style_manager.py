@@ -108,3 +108,12 @@ def get_style_by_topic(topic_name: str) -> dict | None:
             (topic_name,),
         ).fetchone()
         return dict(row) if row else None
+
+
+def get_style_by_id(style_id: int) -> dict | None:
+    """Fetch a style by primary key. Returns None if not found."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM styles WHERE id = %s", (style_id,)
+        ).fetchone()
+        return dict(row) if row else None

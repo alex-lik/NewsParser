@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.2.0](https://github.com/alex-lik/NewsParser/compare/v1.1.0...v1.2.0) (2026-07-21)
+
+
+### Features
+
+* GROQ_API_KEY + dashboard-сервис в docker-compose + ADMIN_CHAT_ID ([d80baea](https://github.com/alex-lik/NewsParser/commit/d80baea97ec32babaf7a5b32ba72870fd245f03d))
+* OpenAI Embeddings API вместо локальной модели Qwen3-4B ([6425dd0](https://github.com/alex-lik/NewsParser/commit/6425dd09ccb9a0f7b82dc71885c417c59fe38bd6))
+* встроенная авторизация + фикс approve (без хардкода пароля) ([7e2f536](https://github.com/alex-lik/NewsParser/commit/7e2f5363097553da078e7d186971f2f7aae93c01))
+* режимы модерации — auto-LLM + preview-before-publish + settings UI ([8fe7365](https://github.com/alex-lik/NewsParser/commit/8fe736534f6571805cc369ea9cefc254fddc226f)), closes [#000](https://github.com/alex-lik/NewsParser/issues/000)
+
+
+### Bug Fixes
+
+* код-ревью — security и логика (P0/P1) ([8d2b78c](https://github.com/alex-lik/NewsParser/commit/8d2b78c757e5407ba14e2394420b6d8ac68bda9d))
+* код-ревью раунд 2 — SSRF guard, XSS escape, race protection ([c7272a4](https://github.com/alex-lik/NewsParser/commit/c7272a43b3312d125f126e3167f3484be7f06acc))
+
 ## 1.1.0 (2026-07-20)
 
 

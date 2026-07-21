@@ -104,6 +104,32 @@ def _source_badge_html(name: str) -> str:
     )
 
 
+def _validate_source_url(url: str) -> str | None:
+    """SSRF guard for source RSS URLs. Returns error message or None if safe."""
+    if not url:
+        return "URL пустой"
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+    except Exception as e:
+        return f"Некорректный URL: {e}"
+    if parsed.scheme not in ("http", "https"):
+        return f"Схема {parsed.scheme!r} не разрешена (только http/https)"
+    host = (parsed.hostname or "").lower()
+    # Block loopback + link-local (AWS metadata 169.254.x.x) + common private nets
+    try:
+        import ipaddress
+        ip = ipaddress.ip_address(host)
+        if ip.is_loopback or ip.is_link_local or ip.is_private or ip.is_reserved:
+            return f"IP {host!r} заблокирован (SSRF)"
+    except ValueError:
+        # not an IP literal — it's a hostname; do string-based blocklist
+        blocked_hosts = {"localhost", "ip6-localhost", "ip6-loopback"}
+        if host in blocked_hosts or host.endswith(".internal") or host.endswith(".local"):
+            return f"Хост {host!r} заблокирован (SSRF)"
+    return None
+
+
 def _get_all_topics() -> list[dict]:
     """Fetch all topics from the database."""
     with get_conn() as conn:
@@ -229,7 +255,7 @@ with tab_moderation:
             source = art.get("source_name", "—")
             published = art.get("published_at", "—")
             st.markdown(
-                _source_badge_html(source) + f"&nbsp; Дата: {published}",
+                _source_badge_html(source) + f"&nbsp; Дата: {html.escape(str(published))}",
                 unsafe_allow_html=True,
             )
             # Show validation warning if present
@@ -253,21 +279,42 @@ with tab_moderation:
                 st.markdown(f"[Открыть статью]({url})")
             col_approve, col_dup = st.columns(2)
             with col_approve:
-                if st.button("✅ Одобрить", key=f"approve_{art['id']}", use_container_width=True):
+                approving_key = f"approving_{art['id']}"
+                approve_clicked = st.button(
+                    "✅ Одобрить",
+                    key=f"approve_{art['id']}",
+                    use_container_width=True,
+                    disabled=st.session_state.get(approving_key, False),
+                )
+                if approve_clicked:
+                    st.session_state[approving_key] = True
                     with st.spinner("Генерация поста и публикация..."):
                         post_text = _generate_post(art)
-                        if post_text:
-                            save_generated_post(art["id"], post_text)
-                            # psycopg Row is read-only — materialize as dict
-                            art_dict = dict(art)
-                            art_dict["generated_post_text"] = post_text
-                            ok = _publish_article(art_dict)
-                            if ok:
-                                st.success("✅ Статья опубликована в канале")
-                            else:
-                                st.warning("⚠️ Пост сгенерирован, но публикация не удалась")
-                        else:
+                        if not post_text:
                             st.error("❌ Не удалось сгенерировать пост")
+                            st.session_state[approving_key] = False
+                            st.rerun()
+                        try:
+                            save_generated_post(art["id"], post_text)
+                        except Exception as e:
+                            st.error(f"❌ Ошибка сохранения поста: {e}")
+                            st.session_state[approving_key] = False
+                            st.rerun()
+                        art_dict = dict(art)
+                        art_dict["generated_post_text"] = post_text
+                        try:
+                            ok = _publish_article(art_dict)
+                        except Exception as e:
+                            logger.exception("publish_article raised for {}", art["id"])
+                            st.error(f"❌ Публикация упала с исключением: {e}")
+                            st.warning("Пост сгенерирован и сохранён, но НЕ опубликован. Можно попробовать ещё раз.")
+                            st.session_state[approving_key] = False
+                            st.rerun()
+                        if ok:
+                            st.success("✅ Статья опубликована в канале")
+                        else:
+                            st.warning("⚠️ Пост сгенерирован, но публикация не удалась")
+                    st.session_state[approving_key] = False
                     st.rerun()
             with col_dup:
                 if st.button("❌ Дубль", key=f"dub_{art['id']}", use_container_width=True):
@@ -575,6 +622,12 @@ with tab_sources:
             with get_conn() as conn:
                 errors = 0
                 for row in edited_df:
+                    rss_url = (row.get("rss_url") or "").strip()
+                    err = _validate_source_url(rss_url)
+                    if err:
+                        st.error(f"ID={row.get('id')}: {err}")
+                        errors += 1
+                        continue
                     try:
                         conn.execute(
                             """UPDATE sources
@@ -583,7 +636,7 @@ with tab_sources:
                                WHERE id = %s""",
                             (
                                 row["name"],
-                                row["rss_url"],
+                                rss_url,
                                 row["credibility_tier"],
                                 row["trust_score"],
                                 row["category"],

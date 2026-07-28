@@ -13,6 +13,7 @@ from src import style_manager
 from src.approval import queue_for_approval, should_force_moderation
 from src.post_validator import validate_generated_post
 from src.alerts import send_alert
+from src.classifier_v2 import classify_with_fallback, extract_facts
 from src.llm_provider import chat_completion
 
 MODEL = "llama-3.3-70b-versatile"  # legacy reference; provider chain handles model selection
@@ -162,9 +163,17 @@ def generate_post(article: dict) -> str | None:
     )
 
     if raw is None:
-        logger.error("Post generation failed for article {} — all LLM providers unavailable", article.get("id"))
-        send_alert(f"Post generation failed for article {article.get('id')}: all LLM providers unavailable", level="warning")
-        return None
+        logger.error(
+            "Post generation failed for article {} — all LLM providers unavailable, "
+            "using rules-based fallback template",
+            article.get("id"),
+        )
+        send_alert(
+            f"Post generation failed for article {article.get('id')}: all LLM providers unavailable, "
+            f"using rules-based fallback template",
+            level="warning",
+        )
+        return _template_fallback_post(article)
 
     try:
         result = json.loads(raw)
@@ -172,6 +181,68 @@ def generate_post(article: dict) -> str | None:
     except json.JSONDecodeError as jde:
         logger.warning("LLM returned non-JSON for article {}: {}", article.get("id"), jde)
         return raw  # best-effort: use raw text as the post
+
+
+# ── Fallback template generator (used when all LLM providers are down) ────────
+
+# Emoji by detected topic name — only the topic names we actually use
+_TOPIC_EMOJI = {
+    "ukraine_world": "🇺🇦",
+    "world_news": "🌍",
+    "technology": "💻",
+    "finance": "💰",
+    "sport": "⚽",
+}
+
+# Default emoji when topic is unknown
+_DEFAULT_EMOJI = "📰"
+
+
+def _template_fallback_post(article: dict) -> str:
+    """Build a minimal HTML post from the article's title + content + extracted facts.
+
+    Used when all LLM providers fail. Uses classification_v2.RuleBasedClassifier
+    for topic/urgency and extract_facts for numbers/names. Output is valid
+    Telegram-HTML (parse_mode=HTML).
+    """
+    title = (article.get("title") or "").strip() or "Новина"
+    content = (article.get("content_clean") or "").strip()
+
+    # Pick emoji
+    cls = classify_with_fallback(article)
+    emoji = _TOPIC_EMOJI.get(cls.topic_name or "", _DEFAULT_EMOJI)
+
+    # Extract first 2 sentences from content
+    first_sentences: list[str] = []
+    if content:
+        # split on . ! ? but keep them — quick and good enough
+        import re as _re
+        parts = _re.split(r"(?<=[.!?])\s+", content[:1500])
+        for p in parts:
+            p = p.strip()
+            if p and len(p) >= 30:
+                first_sentences.append(p)
+            if len(first_sentences) >= 2:
+                break
+    body = " ".join(first_sentences) if first_sentences else content[:300]
+
+    # Bullets from extracted facts
+    facts = extract_facts(article)
+    bullet_lines: list[str] = []
+    for n in facts["numbers"][:3]:
+        bullet_lines.append(f"• {n}")
+    for name in facts["names"][:2]:
+        bullet_lines.append(f"• {name}")
+
+    parts: list[str] = []
+    parts.append(f"<b>{emoji} {title}</b>")
+    if body:
+        parts.append(body)
+    if bullet_lines:
+        parts.append("\n".join(bullet_lines))
+    parts.append("(Пост сгенерирован без LLM — fallback шаблон)")
+
+    return "\n\n".join(parts)
 
 
 

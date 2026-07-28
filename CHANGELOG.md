@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.4.0](https://github.com/alex-lik/NewsParser/compare/v1.3.0...v1.4.0) (2026-07-28)
+
+
+### Features
+
+* chunked FAISS+PCA embedding dedup at scale ([f58dfc0](https://github.com/alex-lik/NewsParser/commit/f58dfc0b5a831063286cf998faea74038c526088))
+* classifier v2 with rules-based backend + fact extraction ([bad0ac4](https://github.com/alex-lik/NewsParser/commit/bad0ac4f3509b0654f110259d4d9a74fd8bc2fd1))
+* per-source scheduled fetcher with cron matching ([14575a2](https://github.com/alex-lik/NewsParser/commit/14575a2b04493d98ac1a71d746d14143d6f0de02))
+* per-source scheduling columns + DB helpers ([7ccf3bf](https://github.com/alex-lik/NewsParser/commit/7ccf3bf7478ee218f8fcaa87579e6a2d93f9537e))
+* post generation prompts rewritten + dashboard progress bar ([27f1670](https://github.com/alex-lik/NewsParser/commit/27f16702838a5851851d020de53a246d4a8c8c9b)), closes [#848](https://github.com/alex-lik/NewsParser/issues/848) [#848](https://github.com/alex-lik/NewsParser/issues/848)
+* rules-based fallback post template when all LLMs fail ([cd0fa38](https://github.com/alex-lik/NewsParser/commit/cd0fa381ab861bbec496206b7b8ae57516dd707d))
+* sources tab exposes schedule_cron + schedule_enabled ([139545c](https://github.com/alex-lik/NewsParser/commit/139545ca2f295dcc4a460cd868f513ed96015a4f))
+* video digest pipeline (Edge TTS + ffmpeg, no GPU) ([ed22478](https://github.com/alex-lik/NewsParser/commit/ed22478435a56e856dd368469830221de45388b7))
+
+
+### Bug Fixes
+
+* stop spamming TG alerts on non-fatal RSS bozo errors ([53b289d](https://github.com/alex-lik/NewsParser/commit/53b289dece1192843950429f8bfc704ea983229a))
+
 ## [1.3.0](https://github.com/alex-lik/NewsParser/compare/v1.2.0...v1.3.0) (2026-07-21)
 
 

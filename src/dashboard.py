@@ -239,20 +239,35 @@ with tab_moderation:
     col_scrape, col_dedup = st.columns(2)
     with col_scrape:
         if st.button("🔄 Спарсить новые новости", use_container_width=True):
-            with st.spinner("Загрузка новостей..."):
-                try:
-                    fetch_and_save()
-                    mark_duplicates()
-                except Exception as e:
-                    st.error(f"❌ Ошибка при парсинге: {e}")
+            progress_bar = st.progress(0.0, text="Готовлюсь…")
+            status = st.status("Идёт парсинг…", expanded=True)
+            try:
+                def _fetch_cb(p: float, msg: str) -> None:
+                    progress_bar.progress(min(max(p, 0.0), 1.0), text=msg)
+
+                fetch_and_save(progress_cb=_fetch_cb)
+
+                status.update(label="Парсинг RSS завершён, проверяю дубликаты…")
+                def _dedup_cb(p: float, msg: str) -> None:
+                    # dedup runs after fetch (which already reached 1.0), so shift to 0..0.1
+                    progress_bar.progress(min(0.9 + p * 0.1, 1.0), text=msg)
+
+                mark_duplicates(progress_cb=_dedup_cb)
+                status.update(label="✅ Готово", state="complete")
+            except Exception as e:
+                status.update(label=f"❌ Ошибка: {e}", state="error")
+                st.error(f"❌ Ошибка при парсинге: {e}")
             st.rerun()
     with col_dedup:
         if st.button("🔍 Проверить дубликаты", use_container_width=True):
-            with st.spinner("Проверка дубликатов..."):
-                try:
-                    mark_duplicates()
-                except Exception as e:
-                    st.error(f"❌ Ошибка дедупликации: {e}")
+            progress_bar = st.progress(0.0, text="Готовлюсь…")
+            status = st.status("Идёт дедупликация…", expanded=True)
+            try:
+                mark_duplicates(progress_cb=lambda p, msg: progress_bar.progress(p, text=msg))
+                status.update(label="✅ Дедупликация завершена", state="complete")
+            except Exception as e:
+                status.update(label=f"❌ Ошибка: {e}", state="error")
+                st.error(f"❌ Ошибка дедупликации: {e}")
             st.rerun()
 
     st.divider()

@@ -218,15 +218,43 @@ def _resolve_source_name(conn, article_id) -> str:
         return ""
 
 
-def mark_duplicates() -> None:
-    """Run all deduplication passes and cluster non-duplicate articles."""
-    mark_duplicates_simple()
-    dedup_embedding()
-    dedup_llm()
+def mark_duplicates(progress_cb=None) -> None:
+    """Run all deduplication passes and cluster non-duplicate articles.
+
+    Args:
+        progress_cb: Optional callable(progress: float, message: str).
+            progress in [0.0, 1.0]; message is a human-readable status.
+    """
+    stages = [
+        ("Быстрый хеш-дедуп", mark_duplicates_simple),
+        ("Embedding-дедуп", dedup_embedding),
+        ("LLM-дедуп", dedup_llm),
+    ]
+
+    def _report(progress: float, message: str) -> None:
+        if progress_cb is not None:
+            try:
+                progress_cb(progress, message)
+            except Exception as exc:
+                logger.debug("progress_cb raised: {}", exc)
+
+    total_stages = max(len(stages) + 1, 1)  # +1 for clustering
+
+    for i, (name, fn) in enumerate(stages):
+        _report((i + 0.0) / total_stages, f"{name}…")
+        try:
+            fn()
+        except Exception as exc:
+            logger.error("Dedup stage {} failed: {}", name, exc)
+        _report((i + 0.85) / total_stages, f"{name} — готово")
+
     # Cluster non-duplicate articles that don't have a cluster yet
     try:
+        _report((len(stages) + 0.0) / total_stages, "Кластеризация…")
         stats = run_periodic_clustering(hours=48)
         if stats.get("clustered"):
             logger.info("Clustered {} articles after dedup", stats["clustered"])
+        _report(1.0, "Кластеризация — готово")
     except Exception as exc:
         logger.error("Periodic clustering after dedup failed: {}", exc)
+        _report(1.0, "Кластеризация — ошибка")

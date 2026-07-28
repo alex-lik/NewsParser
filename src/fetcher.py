@@ -22,18 +22,45 @@ def _feed_summary(entry: dict) -> str | None:
     return None
 
 
-def fetch_and_save() -> None:
-    """Main fetcher: iterate active sources, fetch RSS, extract full text, save to DB."""
+def fetch_and_save(progress_cb=None) -> None:
+    """Main fetcher: iterate active sources, fetch RSS, extract full text, save to DB.
+
+    Args:
+        progress_cb: Optional callable(progress: float, message: str) for
+            reporting live progress. Used by the Streamlit dashboard.
+            progress is a float in [0.0, 1.0]; message is a human-readable status.
+    """
     sources = db.get_sources(active_only=True)
     logger.info("Starting fetch for {n} active sources", n=len(sources))
 
-    for source in sources:
+    total_sources = max(len(sources), 1)
+
+    def _report(progress: float, message: str) -> None:
+        if progress_cb is not None:
+            try:
+                progress_cb(progress, message)
+            except Exception as exc:  # never let a UI callback break the fetch
+                logger.debug("progress_cb raised: {}", exc)
+
+    _report(0.0, f"Начинаю парсинг {len(sources)} источников…")
+
+    for src_idx, source in enumerate(sources):
         source_id = source["id"]
         source_name = source["name"]
         rss_url = source["rss_url"]
         lang = source.get("lang", "ru")
 
         logger.info("Fetching {name} ({url})", name=source_name, url=rss_url)
+
+        # Reserve a slot per source: each source spans (src_idx)/total to (src_idx+1)/total
+        base = src_idx / total_sources
+        slot = 1.0 / total_sources
+
+        def _src_progress(p: float, msg: str) -> None:
+            # p is 0..1 within this source
+            _report(base + p * slot * 0.95, f"[{src_idx + 1}/{len(sources)}] {source_name}: {msg}")
+
+        _src_progress(0.0, "загрузка RSS")
 
         try:
             feed = feedparser.parse(rss_url)
@@ -43,6 +70,7 @@ def fetch_and_save() -> None:
                 f"RSS parse failed for {source_name}: {e}",
                 level="warning",
             )
+            _src_progress(1.0, f"ошибка: {e}")
             continue
 
         # Check for feedparser-level errors (bozo bit)
@@ -58,13 +86,21 @@ def fetch_and_save() -> None:
         new_count = 0
         total = len(entries)
 
-        for entry in entries:
+        if total == 0:
+            _src_progress(1.0, "нет записей")
+            continue
+
+        for entry_idx, entry in enumerate(entries):
             url = entry.get("link")
             if not url:
                 continue
 
             title = entry.get("title")
             published_at = entry.get("published") or entry.get("updated")
+
+            # Per-article progress: 70% of source slot goes to articles, 25% to RSS load
+            art_p = 0.25 + 0.7 * (entry_idx / max(total, 1))
+            _src_progress(art_p, f"статья {entry_idx + 1}/{total}")
 
             content_clean = None
             try:
@@ -112,3 +148,6 @@ def fetch_and_save() -> None:
             new=new_count,
             total=total,
         )
+        _src_progress(1.0, f"готово: +{new_count} новых")
+
+    _report(1.0, "Парсинг завершён")

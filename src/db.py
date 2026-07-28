@@ -109,6 +109,52 @@ def get_sources(active_only: bool = True) -> list[dict]:
         return list(rows)
 
 
+def update_source_schedule(source_id: int, schedule_cron: str | None,
+                           schedule_enabled: bool = True) -> bool:
+    """Update schedule_cron + schedule_enabled for a source.
+
+    Args:
+        source_id: source PK
+        schedule_cron: 5-field cron string, or None to clear (use global default)
+        schedule_enabled: True to enable, False to pause
+
+    Returns:
+        True if a row was updated, False if not found.
+    """
+    with get_conn() as conn:
+        cur = conn.execute(
+            """UPDATE sources
+               SET schedule_cron = %s,
+                   schedule_enabled = %s
+               WHERE id = %s""",
+            (schedule_cron, schedule_enabled, source_id),
+        )
+        return (cur.rowcount or 0) > 0
+
+
+def get_due_sources(default_cron: str | None = None) -> list[dict]:
+    """Return active sources whose schedule matches the current minute.
+
+    The caller is responsible for invoking this once per minute (e.g. from
+    systemd timer or cron). default_cron is used when schedule_cron is NULL.
+    The current implementation does not parse cron — it just returns ALL
+    active sources. The actual cron filtering is done in
+    scripts/scheduled_fetch.py which uses croniter.
+
+    This function exists so the dashboard / scripts can call a single
+    DB helper to enumerate sources for scheduling, regardless of
+    whether per-source schedules are configured.
+    """
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT id, name, rss_url, schedule_cron, schedule_enabled
+               FROM sources
+               WHERE active = TRUE AND schedule_enabled = TRUE
+               ORDER BY name"""
+        ).fetchall()
+        return list(rows)
+
+
 def get_articles_for_generation(limit: int = 50) -> list[dict]:
     """Return non-duplicate unposted articles that need a Telegram post generated."""
     with get_conn() as conn:

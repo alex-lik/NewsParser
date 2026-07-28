@@ -46,14 +46,12 @@ def fetch_and_save() -> None:
             continue
 
         # Check for feedparser-level errors (bozo bit)
+        # Note: bozo=True is common (encoding/entity issues) but feed still parses.
+        # Only log, don't alert to TG unless entries are actually empty.
         if feed.bozo and feed.bozo_exception:
             logger.warning(
-                "Feed {name} has errors: {e}",
+                "Feed {name} has bozo error (may be non-fatal): {e}",
                 name=source_name, e=feed.bozo_exception,
-            )
-            send_alert(
-                f"RSS feed error for {source_name}: {feed.bozo_exception}",
-                level="warning",
             )
 
         entries = feed.get("entries", [])[:30]

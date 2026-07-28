@@ -755,6 +755,8 @@ with tab_sources:
                 "category": s["category"],
                 "notes": s["notes"],
                 "active": s["active"],
+                "schedule_cron": s.get("schedule_cron") or "",
+                "schedule_enabled": s.get("schedule_enabled", True),
             })
 
         edited_df = st.data_editor(
@@ -768,10 +770,16 @@ with tab_sources:
                 "category": "Категория",
                 "notes": "Заметки",
                 "active": st.column_config.CheckboxColumn("Активен"),
+                "schedule_cron": st.column_config.TextColumn(
+                    "Cron (5 полей: min hour day month weekday)",
+                    help="Пусто = использовать общий крон. Примеры: '*/15 * * * *', '0 9 * * *'",
+                    placeholder="*/15 * * * *",
+                ),
+                "schedule_enabled": st.column_config.CheckboxColumn("Расписание активно", default=True),
             },
             hide_index=True,
             use_container_width=True,
-            key="source_editor",
+            key="sources_editor",
         )
 
         if st.button("Сохранить изменения", type="primary", use_container_width=True):
@@ -784,11 +792,28 @@ with tab_sources:
                         st.error(f"ID={row.get('id')}: {err}")
                         errors += 1
                         continue
+
+                    # Validate cron — 5 fields, all integers or wildcards
+                    cron_str = (row.get("schedule_cron") or "").strip() or None
+                    if cron_str:
+                        import re as _re
+                        cron_ok = _re.match(r"^[\d\*\/\,\-\s]+$", cron_str)
+                        if not cron_ok or len(cron_str.split()) != 5:
+                            st.error(
+                                f"ID={row.get('id')}: некорректный cron '{cron_str}'. "
+                                f"Нужно 5 полей (min hour day month weekday), например '*/15 * * * *'."
+                            )
+                            errors += 1
+                            continue
+
                     try:
                         conn.execute(
                             """UPDATE sources
                                SET name = %s, rss_url = %s, credibility_tier = %s,
-                                   trust_score = %s, category = %s, notes = %s, active = %s
+                                   trust_score = %s, category = %s, notes = %s,
+                                   active = %s,
+                                   schedule_cron = %s,
+                                   schedule_enabled = %s
                                WHERE id = %s""",
                             (
                                 row["name"],
@@ -798,6 +823,8 @@ with tab_sources:
                                 row["category"],
                                 row["notes"],
                                 row["active"],
+                                cron_str,
+                                row["schedule_enabled"],
                                 row["id"],
                             ),
                         )

@@ -21,7 +21,9 @@ from src.approval import get_pending_approval
 from src import style_manager
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-CHAT_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
+# News are published to TELEGRAM_CHANNEL_ID; admin notifications go to ADMIN_CHAT_ID.
+NEWS_CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
+ADMIN_CHAT_ID = os.getenv("ADMIN_CHAT_ID", "")
 
 # --- current mode state ---------------------------------------------------
 _current_mode: str = "semi"  # "semi" | "auto"
@@ -338,16 +340,23 @@ async def cmd_viewstyle(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def notify_admin(article_id: int, title: str, post_preview: str) -> None:
-    """Send admin notification about a new approval queue item."""
+    """Send admin notification about a new approval queue item.
+
+    Sent to ADMIN_CHAT_ID, NOT the news channel — only published news
+    posts go to TELEGRAM_CHANNEL_ID.
+    """
+    if not ADMIN_CHAT_ID:
+        logger.warning("ADMIN_CHAT_ID not set — admin notification for article {} skipped", article_id)
+        return
     try:
         text = (
-            f"📰 Новая статья на модерацию\n\n"
+            f"\U0001f4f0 Новая статья на модерацию\n\n"
             f"ID: {article_id}\n"
             f"Заголовок: {title}\n\n"
             f"Превью:\n{post_preview[:500]}"
         )
         bot = Application.builder().token(BOT_TOKEN).build().bot
-        await bot.send_message(chat_id=CHAT_ID, text=text)
+        await bot.send_message(chat_id=ADMIN_CHAT_ID, text=text)
         logger.info("Admin notification sent for article {}", article_id)
     except Exception as exc:
         logger.error("Failed to notify admin for article {}: {}", article_id, exc)
